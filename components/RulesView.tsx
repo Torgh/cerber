@@ -6,6 +6,7 @@ import { CATEGORIES, CATEGORY_LABEL, RULES_KIND_LABEL, type Category, type Rules
 import { action, fileUrl, upload } from "./api";
 import type { AppState } from "./App";
 import { Modal } from "./forms";
+import { Clip } from "./icons";
 
 function ImportForm({ docs, onClose, onSaved }: { docs: RulesDoc[]; onClose: () => void; onSaved: () => void }) {
   const [title, setTitle] = useState("");
@@ -149,7 +150,7 @@ function DeadlineRules({ app }: { app: AppState }) {
             ) : (
               <tr key={c}>
                 <td>{CATEGORY_LABEL[c]}</td>
-                <td>{r ? plDays(r.days) : <span className="muted">ręcznie</span>}</td>
+                <td style={{ whiteSpace: "nowrap" }}>{r ? plDays(r.days) : <span className="muted">ręcznie</span>}</td>
                 <td className="muted">{r?.source}</td>
                 <td>
                   <button className="btn small" onClick={() => start(c)}>
@@ -206,7 +207,7 @@ export default function RulesView({ app }: { app: AppState }) {
               <span style={{ flex: "0 0 auto", display: "flex", gap: 6 }}>
                 {d.file && (
                   <a className="btn small" href={fileUrl(d.file.id)} target="_blank" rel="noreferrer">
-                    📎 Oryginał
+                    <Clip size={14} /> Oryginał
                   </a>
                 )}
                 <button className="btn small" onClick={() => setOpen(open === d.id ? null : d.id)}>

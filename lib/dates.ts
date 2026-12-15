@@ -99,6 +99,13 @@ export function formatDate(s: string): string {
   return `${String(d.getUTCDate()).padStart(2, "0")} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
+/** The Polish form for a number: 1 otwarta, 2 otwarte, 5 otwartych, 12 otwartych, 22 otwarte. */
+export function plural(n: number, one: string, few: string, many: string): string {
+  const a = Math.abs(n);
+  if (a === 1) return one;
+  return a % 10 >= 2 && a % 10 <= 4 && (a % 100 < 12 || a % 100 > 14) ? few : many;
+}
+
 /** "1 dzień", "2 dni", "5 dni" */
 export function plDays(n: number): string {
   const a = Math.abs(n);

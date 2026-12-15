@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { formatDate } from "@/lib/dates";
+import { formatDate, plural } from "@/lib/dates";
 import { fold } from "@/lib/rules";
 import { ACTION_FLAGS, type CaseStatus } from "@/lib/status";
 import { CATEGORY_LABEL, STAGE_LABEL, type Case } from "@/lib/types";
@@ -62,9 +62,9 @@ export default function CaseList({
   rows: Row[];
   today: string;
   selected: number | null;
-  onSelect: (id: number) => void;
+  onSelect: (id: number | null) => void;
   onNew: () => void;
-  demo: { has: boolean; busy: boolean; run: (load: boolean) => void };
+  demo: { show: boolean; has: boolean; busy: boolean; run: (load: boolean) => void };
 }) {
   const [q, setQ] = useState("");
   const [showClosed, setShowClosed] = useState(false);
@@ -73,7 +73,7 @@ export default function CaseList({
     ({ c }) => !fq || fold(`${c.id} ${c.title} ${c.description ?? ""} ${c.events.map((e) => `${e.title} ${e.reference ?? ""}`).join(" ")}`).includes(fq),
   );
   const open = rows.filter((r) => r.c.stage !== "closed");
-  const late = open.filter((r) => r.s.flags.includes("overdue")).length;
+  const late = open.filter((r) => r.s.flags.includes("overdue") || r.s.flags.includes("my-overdue")).length;
   const groups = (["act", "open", "closed"] as const).map((g) => ({ g, items: visible.filter((r) => group(r) === g) })).filter((x) => x.items.length);
 
   return (
@@ -83,7 +83,7 @@ export default function CaseList({
           <div>
             <h1>Sprawy</h1>
             <div className="muted" style={{ fontSize: 12 }}>
-              {open.length} {open.length === 1 ? "otwarta" : "otwartych"}
+              {open.length} {plural(open.length, "otwarta", "otwarte", "otwartych")}
               {late ? ` · ${late} po terminie` : ""}
             </div>
           </div>
@@ -94,6 +94,13 @@ export default function CaseList({
         <input type="search" placeholder="Szukaj w sprawach i pismach" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Szukaj spraw" />
       </div>
       <ul className="case-list">
+        {rows.length > 0 && !fq && (
+          <li className="today-link">
+            <button className="case-item" aria-current={selected === null} onClick={() => onSelect(null)}>
+              <span className="title">Na dziś</span>
+            </button>
+          </li>
+        )}
         {groups.map(({ g, items }) => (
           <li key={g}>
             <div className="label group-label">
@@ -122,9 +129,11 @@ export default function CaseList({
       </ul>
       <div className="sidebar-foot">
         <span>Dane lokalne · ~/.cerber</span>
-        <button className="btn small ghost" disabled={demo.busy} onClick={() => demo.run(!demo.has)} title={demo.has ? "Usuwa tylko dane demo" : "Przykładowe sprawy, regulamin i skan do analizy"}>
-          <Flask size={16} /> {demo.busy ? "…" : demo.has ? "Usuń demo" : "Wczytaj demo"}
-        </button>
+        {demo.show && (
+          <button className="btn small ghost" disabled={demo.busy} onClick={() => demo.run(!demo.has)} title={demo.has ? "Usuwa tylko dane demo" : "Przykładowe sprawy, regulamin i skan do analizy"}>
+            <Flask size={16} /> {demo.busy ? "…" : demo.has ? "Usuń demo" : "Wczytaj demo"}
+          </button>
+        )}
       </div>
     </aside>
   );
