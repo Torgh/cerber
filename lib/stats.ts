@@ -10,6 +10,8 @@ export interface ReplyRecord {
   letter: CaseEvent;
   due: string;
   reply?: CaseEvent;
+  /** When the deadline was met; without `reply` it was marked by hand. */
+  doneAt?: string;
   /** From my letter to the reply (received). */
   days?: number;
   /** Days after the deadline: of the reply, or – still unanswered – until today. */
@@ -49,6 +51,7 @@ export function replyRecords(db: Db, today: string): ReplyRecord[] {
         letter,
         due: d.due,
         reply,
+        doneAt: d.doneAt,
         days: d.doneAt ? daysBetween(letter.date, d.doneAt) : undefined,
         late: Math.max(0, daysBetween(d.due, end)),
         pending: !d.doneAt,

@@ -9,12 +9,15 @@ import { CaseForm } from "./forms";
 import { Auto, Book, Chart, List, Moon, Sun } from "./icons";
 import RulesView from "./RulesView";
 import StatsView from "./StatsView";
+import TodayView from "./TodayView";
 import { useTheme } from "./useTheme";
 
 export interface AppState {
   db: Db;
   today: string;
   reload: () => Promise<void>;
+  /** Shows a case, from any tab. */
+  openCase: (id: number) => void;
 }
 
 function hashCase(): number | null {
@@ -68,10 +71,27 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const sync = () => setSelected(hashCase());
+    const sync = () => {
+      const id = hashCase();
+      setSelected(id);
+      if (id) setTab("cases");
+    };
     sync();
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
+  }, []);
+
+  // A file dropped beside the drop zones must not replace the app with that file.
+  useEffect(() => {
+    const keep = (e: DragEvent) => {
+      if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
+    };
+    window.addEventListener("dragover", keep);
+    window.addEventListener("drop", keep);
+    return () => {
+      window.removeEventListener("dragover", keep);
+      window.removeEventListener("drop", keep);
+    };
   }, []);
 
   const select = (id: number | null) => {
@@ -102,9 +122,14 @@ export default function App() {
   };
 
   if (!state) return <div className="empty">{error ? <p className="error">{error}</p> : "Ładowanie…"}</div>;
-  const app: AppState = { ...state, reload };
+  const openCase = (id: number) => {
+    setTab("cases");
+    select(id);
+  };
+  const app: AppState = { ...state, reload, openCase };
   const current = state.db.cases.find((c) => c.id === selected);
   const hasDemo = state.db.cases.some((c) => c.demo) || state.db.rules.some((r) => r.demo);
+  const hasOwn = state.db.cases.some((c) => !c.demo);
   const overdue = rows.filter((r) => r.s.flags.includes("overdue") || r.s.flags.includes("my-overdue")).length;
 
   return (
@@ -114,17 +139,21 @@ export default function App() {
         <img className="logo" src="/icon-small.svg" width={34} height={34} alt="Cerber" />
         <button className="rail-btn" aria-label="Sprawy" title="Sprawy" aria-current={tab === "cases" ? "page" : undefined} onClick={() => setTab("cases")}>
           <List />
+          <span>Sprawy</span>
           {overdue > 0 && <span className="badge">{overdue}</span>}
         </button>
         <button className="rail-btn" aria-label="Regulaminy" title="Regulaminy" aria-current={tab === "rules" ? "page" : undefined} onClick={() => setTab("rules")}>
           <Book />
+          <span>Regulaminy</span>
         </button>
         <button className="rail-btn" aria-label="Zestawienie i osoby" title="Zestawienie i osoby" aria-current={tab === "stats" ? "page" : undefined} onClick={() => setTab("stats")}>
           <Chart />
+          <span>Zestawienie</span>
         </button>
         <span className="spacer" />
         <button className="rail-btn" aria-label={THEME_LABEL[theme]} title={THEME_LABEL[theme]} onClick={cycleTheme}>
           {theme === "light" ? <Sun /> : theme === "dark" ? <Moon /> : <Auto />}
+          <span>Motyw</span>
         </button>
       </nav>
 
@@ -136,16 +165,18 @@ export default function App() {
             selected={selected}
             onSelect={select}
             onNew={() => setCreating(true)}
-            demo={{ has: hasDemo, busy: demoBusy, run: runDemo }}
+            demo={{ show: hasDemo || !hasOwn, has: hasDemo, busy: demoBusy, run: runDemo }}
           />
           <section className="detail">
             {error && <div className="error">{error}</div>}
             {current ? (
               <CaseView key={current.id} app={app} c={current} onBack={() => select(null)} />
+            ) : state.db.cases.length ? (
+              <TodayView app={app} rows={rows} />
             ) : (
               <div className="empty">
                 <div>
-                  <p>{state.db.cases.length ? "Wybierz sprawę z listy albo dodaj nową." : "Nie ma jeszcze żadnych spraw."}</p>
+                  <p>Nie ma jeszcze żadnych spraw.</p>
                   <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
                     <button className="btn primary" onClick={() => setCreating(true)}>
                       Nowa sprawa

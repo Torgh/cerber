@@ -2,7 +2,8 @@
 import { Fragment, useState } from "react";
 import { daysBetween, formatDate, plDays } from "@/lib/dates";
 import { eventDates, personText } from "@/lib/format";
-import { answeredShare, caseStatus, deadlineState, formalIssues, isIncomplete, promiseMoves, type CaseStatus, type DeadlineState } from "@/lib/status";
+import { nextStep, type StepAction } from "@/lib/nextStep";
+import { caseStatus, deadlineState, formalIssues, isIncomplete, promiseMoves, type CaseStatus, type DeadlineState } from "@/lib/status";
 import {
   BASIS_LABEL,
   CATEGORY_LABEL,
@@ -19,13 +20,16 @@ import {
 } from "@/lib/types";
 import { action, fileUrl } from "./api";
 import type { AppState } from "./App";
+import { CaseLink } from "./CaseLink";
 import { countdownOf, deadlineStart } from "./countdown";
 import { CaseForm, DeadlineForm, EventForm, LinkForm } from "./forms";
 import * as I from "./icons";
+import { Menu } from "./Menu";
+import { StepCard, useCopy } from "./StepCard";
 
 type Dialog =
   | { kind: "case" }
-  | { kind: "event"; event?: CaseEvent; initialKind?: EventKind; draft?: Draft }
+  | { kind: "event"; event?: CaseEvent; initialKind?: EventKind; draft?: Draft; files?: File[] }
   | { kind: "deadline"; deadline?: Deadline }
   | { kind: "link"; event?: CaseEvent }
   | null;
@@ -41,6 +45,9 @@ const EVENT_ICON: Record<EventKind, (p: { size?: number }) => React.ReactNode> =
   inspection: I.Wrench,
   note: I.Note,
 };
+
+/** This many newest events are shown whole; older ones fold to one line. */
+const OPEN_EVENTS = 3;
 
 const short = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
 
@@ -63,17 +70,24 @@ function Track({ c, s, today }: { c: Case; s: DeadlineState; today: string }) {
   const okShare = late ? allowed / (allowed + late) : 1;
   const nowAt = late ? 1 : Math.min(1, elapsed / allowed);
   const startLabel = c.events.find((e) => e.id === d.fromEventId)?.title ?? "Start";
+  const dueLabel = (
+    <span key="due">
+      Termin {short(d.due)}
+      <span className="src"> · {d.source ?? BASIS_LABEL[d.basis]}</span>
+    </span>
+  );
+  const todayLabel = (
+    <span key="today" style={{ color: "var(--text)", fontWeight: 600, whiteSpace: "nowrap" }}>
+      Dziś {short(today)}
+    </span>
+  );
   return (
     <section className="panel track" aria-label="Oś terminu">
       <div className="ends">
         <span>
           {startLabel} {short(start)}
         </span>
-        <span>
-          Termin {short(d.due)}
-          {d.source ? ` · ${d.source}` : ` · ${BASIS_LABEL[d.basis]}`}
-        </span>
-        <span style={{ color: "var(--text)", fontWeight: 600 }}>Dziś {short(today)}</span>
+        {late ? [dueLabel, todayLabel] : [todayLabel, dueLabel]}
       </div>
       <div className="rail-bar">
         {late ? (
@@ -90,7 +104,7 @@ function Track({ c, s, today }: { c: Case; s: DeadlineState; today: string }) {
       </div>
       <div className="legend">
         <span style={{ color: "var(--info-text)" }}>
-          {plDays(allowed)} na {d.party === "coop" ? "odpowiedź" : "działanie"}
+          {plDays(allowed)} na {d.party === "me" ? "działanie" : d.type === "reply" ? "odpowiedź" : "realizację"}
         </span>
         {late ? (
           <span style={{ color: "var(--late-text)", fontWeight: 600 }}>{plDays(late)} zwłoki</span>
@@ -104,21 +118,12 @@ function Track({ c, s, today }: { c: Case; s: DeadlineState; today: string }) {
   );
 }
 
-interface Step {
-  tone: "late" | "normal";
-  kicker: string;
-  title: string;
-  text: string;
-  primary?: { label: string; run: () => void };
-  secondary?: { label: string; run: () => void };
-}
-
 function AnalysisBox({ e }: { e: CaseEvent }) {
   const a = e.analysis!;
   return (
     <div className="analysis">
       <h4>
-        <I.Spark size={14} /> Analiza Claude · {a.at.slice(0, 10)}
+        <I.Spark size={14} /> Analiza Claude · {formatDate(a.at.slice(0, 10))}
       </h4>
       <div style={{ whiteSpace: "pre-wrap" }}>{a.summary}</div>
       {(!!a.points?.length || !!a.issues?.length) && (
@@ -174,7 +179,9 @@ function AnalysisBox({ e }: { e: CaseEvent }) {
 export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; onBack: () => void }) {
   const { db, today, reload } = app;
   const [dialog, setDialog] = useState<Dialog>(null);
-  const [copied, setCopied] = useState<string | null>(null);
+  const { copied, copy } = useCopy();
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const [dragging, setDragging] = useState(false);
   const [openDraft, setOpenDraft] = useState<string | null>(null);
   const st: CaseStatus = caseStatus(c, today);
   const cd = countdownOf(c, st, today);
@@ -183,112 +190,33 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
     setDialog(null);
     await reload();
   };
-  const copy = async (text: string, id: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopied(id);
-    setTimeout(() => setCopied(null), 1500);
-  };
-  const lastDraft = c.drafts[c.drafts.length - 1];
   const showDraft = (id: string) => {
     setOpenDraft(id);
     setTimeout(() => document.getElementById(`draft-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
   };
 
-  // What to do now – one card instead of several banners.
-  const step = ((): Step | null => {
-    if (c.stage === "closed") return null;
-    const lateCoop = st.open.find((s) => s.state === "late" && s.deadline.party === "coop");
-    const lateMine = st.open.find((s) => s.state === "late" && s.deadline.party === "me");
-    const soonMine = st.open.find((s) => s.state === "soon" && s.deadline.party === "me");
-    const ask = (cmd: string, id: string) => ({ label: copied === id ? "Skopiowano ✓" : "Kopiuj polecenie dla Claude", run: () => copy(cmd, id) });
-    if (lateCoop)
-      return {
-        tone: "late",
-        kicker: "Następny krok",
-        title: "Wyślij ponaglenie",
-        text: `Spółdzielnia miała czas do ${formatDate(lateCoop.deadline.due)}${lateCoop.deadline.source ? ` (${lateCoop.deadline.source})` : ""}. ${lastDraft ? "Projekt pisma jest gotowy." : "Claude przygotuje projekt ponaglenia."}`,
-        primary: lastDraft ? { label: "Otwórz projekt", run: () => showDraft(lastDraft.id) } : ask(`Przygotuj ponaglenie w sprawie #${c.id} (Cerber).`, "remind"),
-        secondary: { label: "Wysłane", run: () => setDialog({ kind: "event", initialKind: "reminder" }) },
-      };
-    if (lateMine || soonMine) {
-      const s = (lateMine ?? soonMine)!;
-      return {
-        tone: lateMine ? "late" : "normal",
-        kicker: "Twój termin",
-        title: s.deadline.label,
-        text: `${lateMine ? "Minął" : "Mija"} ${formatDate(s.deadline.due)}${s.deadline.source ? ` · ${s.deadline.source}` : ""}.`,
-        primary: { label: "Zrobione", run: () => action("updateDeadline", { caseId: c.id, deadlineId: s.deadline.id, patch: { doneAt: today } }).then(reload) },
-        secondary: { label: "Szczegóły", run: () => setDialog({ kind: "deadline", deadline: s.deadline }) },
-      };
-    }
-    if (st.toAnalyze.length)
-      return {
-        tone: "normal",
-        kicker: "Następny krok",
-        title: "Przeanalizuj odpowiedź",
-        text: "Claude przeczyta skan, sprawdzi go z regulaminem i wyłapie zobowiązania z datami.",
-        primary: ask(`Przeanalizuj odpowiedź spółdzielni w sprawie #${c.id} (Cerber).`, "analyze"),
-      };
-    if (st.flags.includes("no-deadline"))
-      return {
-        tone: "normal",
-        kicker: "Brakuje terminu",
-        title: "Ustaw termin odpowiedzi",
-        text: rule ? `Regulamin: ${plDays(rule.days)} (${rule.source}).` : "Regulamin nie podaje terminu dla tej kategorii – ustaw go ręcznie albo poproś Claude o sprawdzenie.",
-        primary: { label: "Ustaw termin", run: () => setDialog({ kind: "deadline" }) },
-      };
-    const unsent = st.unsent[st.unsent.length - 1];
-    if (unsent)
-      return {
-        tone: "normal",
-        kicker: "Projekt czeka",
-        title: "Wyślij projekt pisma",
-        text: `„${unsent.title}” (${formatDate(unsent.at.slice(0, 10))}). Gdy go złożysz lub wyślesz, zaznacz to – pismo trafi na oś czasu z terminem odpowiedzi.`,
-        primary: { label: "Otwórz projekt", run: () => showDraft(unsent.id) },
-        secondary: { label: "Wysłane", run: () => setDialog({ kind: "event", draft: unsent }) },
-      };
-    if (st.flags.includes("incomplete")) {
-      const reply = [...c.events].reverse().find((e) => e.kind === "response")!;
-      const sh = answeredShare(reply.analysis)!;
-      return {
-        tone: "normal",
-        kicker: "Niepełna odpowiedź",
-        title: `Załatwiono ${sh.answered} z ${sh.total} punktów`,
-        text: `Odpowiedź z ${formatDate(reply.date)} przyszła, ale pomija większość Twoich punktów.${reply.analysis?.nextStep ? ` ${reply.analysis.nextStep}` : ""}`,
-        primary: ask(`Przygotuj ponaglenie w sprawie #${c.id} (Cerber) o punkty, na które spółdzielnia nie odpowiedziała.`, "incomplete"),
-        secondary: { label: "Zamknij sprawę", run: () => setDialog({ kind: "case" }) },
-      };
-    }
-    if (c.stage === "draft")
-      return {
-        tone: "normal",
-        kicker: "Następny krok",
-        title: "Złóż pismo",
-        text: "Dodaj zgłoszenie z datą złożenia lub doręczenia – od niej liczy się termin odpowiedzi.",
-        primary: { label: "Dodaj zgłoszenie", run: () => setDialog({ kind: "event", initialKind: "submitted" }) },
-      };
-    const lastAnalysis = [...c.events].reverse().find((e) => e.analysis?.nextStep)?.analysis;
-    if (c.stage === "answered")
-      return {
-        tone: "normal",
-        kicker: st.idleDays ? `Bez ruchu od ${plDays(st.idleDays)}` : "Po odpowiedzi",
-        title: lastAnalysis?.nextStep ? "Zdecyduj o dalszym kroku" : "Sprawa załatwiona?",
-        text: lastAnalysis?.nextStep ?? "Zamknij sprawę albo dodaj kolejne pismo.",
-        primary: { label: "Zamknij sprawę", run: () => setDialog({ kind: "case" }) },
-        secondary: { label: "Nowe pismo", run: () => setDialog({ kind: "event", initialKind: "letter" }) },
-      };
-    if (st.next)
-      return {
-        tone: "normal",
-        kicker: "Czekamy",
-        title: st.next.left === 0 ? "Termin mija dziś" : `Zostało ${plDays(st.next.left)}`,
-        text: `${st.next.deadline.label} – do ${formatDate(st.next.deadline.due)}.`,
-        primary: { label: "Wgraj odpowiedź", run: () => setDialog({ kind: "event", initialKind: "response" }) },
-      };
-    return null;
-  })();
+  const step = nextStep(c, st, rule);
+  const runStep = (a: StepAction) => {
+    if (a.type === "ask") void copy(a.command);
+    else if (a.type === "open-draft") showDraft(a.draftId);
+    else if (a.type === "event") setDialog({ kind: "event", initialKind: a.kind, draft: c.drafts.find((d) => d.id === a.draftId) });
+    else if (a.type === "deadline") setDialog({ kind: "deadline", deadline: c.deadlines.find((d) => d.id === a.deadlineId) });
+    else if (a.type === "done") void action("updateDeadline", { caseId: c.id, deadlineId: a.deadlineId, patch: { doneAt: today } }).then(reload);
+    else setDialog({ kind: "case" });
+  };
 
-  // Timeline: events, open deadlines on their day, today.
+  const newest = new Set(c.events.slice(-OPEN_EVENTS).map((e) => e.id));
+  const isOpen = (e: CaseEvent) => toggled[e.id] ?? (newest.has(e.id) || st.toAnalyze.includes(e.id));
+  const allOpen = c.events.every(isOpen);
+  const analyzeCommand = `Przeanalizuj odpowiedź spółdzielni w sprawie #${c.id} (Cerber).`;
+
+  const removeEvent = async (e: CaseEvent, alsoIn: Case[]) => {
+    if (!confirm(alsoIn.length ? `Usunąć „${e.title}” z tej sprawy? W #${alsoIn.map((o) => o.id).join(", #")} pismo i pliki zostaną.` : `Usunąć zdarzenie „${e.title}” razem z plikami?`)) return;
+    await action("deleteEvent", { caseId: c.id, eventId: e.id });
+    await reload();
+  };
+
+  // Timeline, newest first: events, open deadlines on their day, today.
   type Item = { date: string; order: number; key: string; node: React.ReactNode };
   const items: Item[] = c.events.map((e) => {
     const Icon = EVENT_ICON[e.kind];
@@ -297,6 +225,43 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
     const sender = e.senderId ? db.people.find((p) => p.id === e.senderId) : undefined;
     const alsoIn = e.linkId ? db.cases.filter((o) => o.id !== c.id && o.events.some((x) => x.linkId === e.linkId)) : [];
     const dates = eventDates(e);
+    const open = isOpen(e);
+    const toggle = () => setToggled((t) => ({ ...t, [e.id]: !open }));
+    const metChips = met.map((d) => {
+      const late = daysBetween(d.due, d.doneAt!);
+      const dated = late > 0 && e.letterDate && e.letterDate <= d.due;
+      return (
+        <Fragment key={d.id}>
+          {late > 0 ? <span className="chip late">odpowiedź {plDays(late)} po terminie</span> : <span className="chip ok">w terminie</span>}
+          {dated && <span className="chip info">pismo datowane w terminie</span>}
+          {d.type === "reply" && isIncomplete(e.analysis) && <span className="chip soon">niepełna odpowiedź</span>}
+        </Fragment>
+      );
+    });
+    if (!open)
+      return {
+        date: e.date,
+        order: 0,
+        key: e.id,
+        node: (
+          <li>
+            <button className="ev folded" aria-expanded={false} onClick={toggle}>
+              <DateCell date={e.date} />
+              <span className="fold-main">
+                <Icon size={14} />
+                <span className="fold-title">{e.title}</span>
+                {metChips}
+                {e.files.length > 0 && (
+                  <span className="fold-files" title="Załączniki">
+                    <I.Clip size={12} /> {e.files.length}
+                  </span>
+                )}
+              </span>
+              <I.Chevron size={16} />
+            </button>
+          </li>
+        ),
+      };
     return {
       date: e.date,
       order: 0,
@@ -306,7 +271,9 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
           <DateCell date={e.date} />
           <div style={{ minWidth: 0 }}>
             <div className="head">
-              <strong>{e.title}</strong>
+              <button className="ev-title" aria-expanded={true} title="Zwiń" onClick={toggle}>
+                {e.title}
+              </button>
               <span className="kind">
                 <Icon size={14} />
                 {e.title !== EVENT_LABEL[e.kind] ? EVENT_LABEL[e.kind] : ""}
@@ -319,9 +286,9 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
                 {dates.length > 0 && <span className={e.dateApprox ? "tone-soon" : undefined}>{dates.join(" · ")}</span>}
                 {sender && <span>nadawca: {personText(db, sender)}</span>}
                 {alsoIn.map((o) => (
-                  <a key={o.id} className="chip info" href={`#sprawa-${o.id}`} title={o.title}>
+                  <CaseLink key={o.id} app={app} id={o.id} className="chip info" title={o.title}>
                     to samo pismo w #{o.id}
-                  </a>
+                  </CaseLink>
                 ))}
               </div>
             )}
@@ -342,17 +309,7 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
                 Termin odpowiedzi do {formatDate(d.due)} · {d.source ?? BASIS_LABEL[d.basis]}
               </div>
             ))}
-            {met.map((d) => {
-              const late = daysBetween(d.due, d.doneAt!);
-              const dated = late > 0 && e.letterDate && e.letterDate <= d.due;
-              return (
-                <div key={d.id} style={{ marginTop: 8, display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {late > 0 ? <span className="chip late">odpowiedź {plDays(late)} po terminie</span> : <span className="chip ok">w terminie</span>}
-                  {dated && <span className="chip info">pismo datowane w terminie</span>}
-                  {d.type === "reply" && isIncomplete(e.analysis) && <span className="chip soon">niepełna odpowiedź</span>}
-                </div>
-              );
-            })}
+            {metChips.length > 0 && <div style={{ marginTop: 8, display: "flex", gap: 6, flexWrap: "wrap" }}>{metChips}</div>}
             {e.draftId && c.drafts.some((d) => d.id === e.draftId) && (
               <div className="sub">
                 <button className="btn link" onClick={() => showDraft(e.draftId!)}>
@@ -369,34 +326,23 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
                   <h4>
                     <I.Spark size={14} /> Czeka na analizę
                   </h4>
-                  <button className="btn link" onClick={() => copy(`Przeanalizuj odpowiedź spółdzielni w sprawie #${c.id} (Cerber).`, `an-${e.id}`)}>
-                    {copied === `an-${e.id}` ? "Skopiowano ✓" : `Kopiuj: „Przeanalizuj odpowiedź spółdzielni w sprawie #${c.id}”`}
+                  <button className="btn link" onClick={() => copy(analyzeCommand)}>
+                    {copied === analyzeCommand ? "Skopiowano ✓" : `Kopiuj: „Przeanalizuj odpowiedź spółdzielni w sprawie #${c.id}”`}
                   </button>
                 </div>
               )
             )}
-            <div className="event-actions">
-              <button className="btn link" onClick={() => setDialog({ kind: "event", event: e })}>
-                Edytuj / dołącz plik
-              </button>
-              {(OUTGOING_KINDS.includes(e.kind) || e.kind === "response") && db.cases.length > 1 && (
-                <button className="btn link" onClick={() => setDialog({ kind: "link", event: e })}>
-                  Także w innej sprawie
-                </button>
-              )}
-              <button
-                className="btn link"
-                style={{ color: "var(--late-text)" }}
-                onClick={async () => {
-                  if (!confirm(alsoIn.length ? `Usunąć „${e.title}” z tej sprawy? W #${alsoIn.map((o) => o.id).join(", #")} pismo i pliki zostaną.` : `Usunąć zdarzenie „${e.title}” razem z plikami?`)) return;
-                  await action("deleteEvent", { caseId: c.id, eventId: e.id });
-                  await reload();
-                }}
-              >
-                Usuń
-              </button>
-            </div>
           </div>
+          <Menu
+            label={`Działania: ${e.title}`}
+            items={[
+              { label: "Edytuj / dołącz plik", run: () => setDialog({ kind: "event", event: e }) },
+              ...((OUTGOING_KINDS.includes(e.kind) || e.kind === "response") && db.cases.length > 1
+                ? [{ label: "Także w innej sprawie", run: () => setDialog({ kind: "link", event: e }) }]
+                : []),
+              { label: "Usuń", danger: true, run: () => void removeEvent(e, alsoIn) },
+            ]}
+          />
         </li>
       ),
     };
@@ -431,15 +377,36 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
         </li>
       ),
     });
-  items.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
+  items.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order).reverse();
 
   const deadlines = c.deadlines.map((d) => deadlineState(d, today, c)).sort((a, b) => a.deadline.due.localeCompare(b.deadline.due));
   const formalCount = c.events.filter((e) => formalIssues(e.analysis).length).length;
   const lastEvent = c.events[c.events.length - 1];
 
   return (
-    <div className="detail-inner">
-      <div>
+    <div
+      className="detail-inner"
+      onDragOver={(e) => {
+        if (dialog || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        setDragging(false);
+        if (dialog || !e.dataTransfer.files.length) return;
+        e.preventDefault();
+        setDialog({ kind: "event", initialKind: "response", files: [...e.dataTransfer.files] });
+      }}
+    >
+      {dragging && (
+        <div className="drop-hint">
+          <span>Upuść skan, żeby dodać odpowiedź spółdzielni</span>
+        </div>
+      )}
+      <div className="back-row">
         <button className="btn small back" onClick={onBack}>
           <I.Back size={16} /> Lista
         </button>
@@ -452,6 +419,7 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
             {c.demo ? " · demo" : ""}
           </div>
           <h1>{c.title}</h1>
+          {step && <StepCard step={step} copied={copied} onRun={runStep} className="step-top" />}
           {c.description && <p className="desc">{c.description}</p>}
         </div>
         {c.stage !== "draft" && (
@@ -480,6 +448,11 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
               Oś czasu
             </h2>
             <div className="toolbar">
+              {c.events.length > OPEN_EVENTS && (
+                <button className="btn small ghost" onClick={() => setToggled(Object.fromEntries(c.events.map((e) => [e.id, !allOpen])))}>
+                  {allOpen ? "Zwiń wszystkie" : "Rozwiń wszystkie"}
+                </button>
+              )}
               <button className="btn small" onClick={() => setDialog({ kind: "event" })}>
                 <I.Plus size={16} /> Zdarzenie
               </button>
@@ -500,27 +473,7 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
         </section>
 
         <aside className="side">
-          {step && (
-            <div className={`panel next-step${step.tone === "late" ? " late" : ""}`}>
-              <div className="label" style={{ color: step.tone === "late" ? "var(--late-text)" : "var(--soon)" }}>
-                {step.kicker}
-              </div>
-              <h2>{step.title}</h2>
-              <p>{step.text}</p>
-              <div className="actions">
-                {step.primary && (
-                  <button className="btn primary" onClick={step.primary.run}>
-                    {step.primary.label}
-                  </button>
-                )}
-                {step.secondary && (
-                  <button className="btn" onClick={step.secondary.run}>
-                    {step.secondary.label}
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
+          {step && <StepCard step={step} copied={copied} onRun={runStep} className="step-side" />}
 
           <div className="panel">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -587,8 +540,8 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
                     </summary>
                     <pre>{d.body}</pre>
                     <div className="toolbar" style={{ marginBottom: 10 }}>
-                      <button className="btn small" onClick={() => copy(d.body, d.id)}>
-                        <I.Copy size={14} /> {copied === d.id ? "Skopiowano" : "Kopiuj"}
+                      <button className="btn small" onClick={() => copy(d.body)}>
+                        <I.Copy size={14} /> {copied === d.body ? "Skopiowano" : "Kopiuj"}
                       </button>
                       {!d.sentAt && (
                         <button className="btn small" onClick={() => setDialog({ kind: "event", draft: d })}>
@@ -622,9 +575,11 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
                   const o = db.cases.find((x) => x.id === id);
                   return (
                     <li key={id} style={{ display: "flex", gap: 8, alignItems: "baseline", marginTop: 4 }}>
-                      <a href={`#sprawa-${id}`} style={{ flex: 1 }}>
-                        #{id} {o?.title ?? ""}
-                      </a>
+                      <span style={{ flex: 1 }}>
+                        <CaseLink app={app} id={id}>
+                          #{id} {o?.title ?? ""}
+                        </CaseLink>
+                      </span>
                       <button
                         className="btn link"
                         style={{ fontSize: 12 }}
@@ -687,6 +642,7 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
           event={dialog.event}
           initialKind={dialog.initialKind}
           draft={dialog.draft}
+          initialFiles={dialog.files}
           people={db.people}
           rule={rule}
           today={today}

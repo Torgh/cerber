@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { deadlineFrom, formatDate, isValidDate, plDays } from "@/lib/dates";
 import {
   BASIS_LABEL,
@@ -30,15 +30,78 @@ import {
 } from "@/lib/types";
 import { action, upload } from "./api";
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+const FOCUSABLE = "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, a[href]";
+
+/** A dialog that keeps the focus inside and asks before Escape or a click beside it throws away typed text. */
+export function Modal({
+  title,
+  onClose,
+  onFiles,
+  initiallyDirty = false,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  /** Takes files dropped on the dialog. */
+  onFiles?: (files: File[]) => void;
+  initiallyDirty?: boolean;
+  children: React.ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const dirty = useRef(initiallyDirty);
+  const [opener] = useState(() => document.activeElement);
+  const dismiss = () => {
+    if (!dirty.current || confirm("Zamknąć bez zapisywania? Wpisane zmiany przepadną.")) onClose();
+  };
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const el = box.current!;
+    if (!el.contains(document.activeElement)) (el.querySelector<HTMLElement>("input:not(:disabled), select:not(:disabled), textarea") ?? el).focus();
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, [opener]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") return dismiss();
+      if (e.key !== "Tab") return;
+      const all = [...box.current!.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length);
+      const first = all[0];
+      const last = all[all.length - 1];
+      const at = document.activeElement;
+      const outside = !box.current!.contains(at) || at === box.current;
+      if (outside || at === (e.shiftKey ? first : last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus();
+      }
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  });
+
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => e.target === e.currentTarget && dismiss()}
+      onDrop={(e) => {
+        if (!onFiles || !e.dataTransfer.files.length) return;
+        e.preventDefault();
+        dirty.current = true;
+        onFiles([...e.dataTransfer.files]);
+      }}
+    >
+      <div
+        ref={box}
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
+        onChange={() => {
+          dirty.current = true;
+        }}
+      >
         <h2>{title}</h2>
         {children}
       </div>
@@ -149,6 +212,7 @@ export function EventForm({
   today,
   initialKind,
   draft,
+  initialFiles = [],
   people = [],
   onClose,
   onSaved,
@@ -158,6 +222,8 @@ export function EventForm({
   rule?: DeadlineRule;
   today: string;
   initialKind?: EventKind;
+  /** Files dropped on the case. */
+  initialFiles?: File[];
   people?: Person[];
   /** Marking this draft as sent: the new event is my letter with its text. */
   draft?: Draft;
@@ -174,13 +240,15 @@ export function EventForm({
   const [registeredDate, setRegisteredDate] = useState(event?.registeredDate ?? "");
   const [dateApprox, setDateApprox] = useState(!!event?.dateApprox);
   const [senderId, setSenderId] = useState(event?.senderId ?? "");
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<File[]>(initialFiles);
   const [mode, setMode] = useState<DeadlineMode>(rule ? "rule" : "days");
   const [days, setDays] = useState("");
   const [due, setDue] = useState("");
   const [basis, setBasis] = useState<DeadlineBasis>("manual");
   const [source, setSource] = useState("");
+  const [moreOpen] = useState(!!(letterDate || registeredDate || senderId || dateApprox));
   const { busy, error, run } = useSubmit();
+  const addFiles = (more: File[]) => setFiles((f) => [...f, ...more]);
   const outgoing = OUTGOING_KINDS.includes(kind);
   const validDate = isValidDate(date);
   const preview =
@@ -239,7 +307,7 @@ export function EventForm({
     });
 
   return (
-    <Modal title={event ? "Edytuj zdarzenie" : draft ? "Wysłane pismo" : "Nowe zdarzenie"} onClose={onClose}>
+    <Modal title={event ? "Edytuj zdarzenie" : draft ? "Wysłane pismo" : "Nowe zdarzenie"} onClose={onClose} onFiles={addFiles} initiallyDirty={initialFiles.length > 0}>
       {draft && <p className="muted" style={{ marginTop: 0 }}>Pismo z projektu „{draft.title}” trafi na oś czasu, a projekt zostanie oznaczony jako wysłany.</p>}
       <div className="row">
         <label className="field">
@@ -280,46 +348,73 @@ export function EventForm({
           </label>
         </div>
       )}
-      {(outgoing || kind === "response") && (
-        <div className="row">
-          {kind === "response" ? (
-            <label className="field">
-              <span>Data na piśmie (gdy inna)</span>
-              <input type="date" value={letterDate} onChange={(e) => setLetterDate(e.target.value)} />
-            </label>
-          ) : (
-            <label className="field">
-              <span>Spółdzielnia datuje je na (gdy inaczej)</span>
-              <input type="date" value={registeredDate} onChange={(e) => setRegisteredDate(e.target.value)} />
-            </label>
-          )}
-          {outgoing && people.length > 0 && (
-            <label className="field">
-              <span>Nadawca</span>
-              <select value={senderId} onChange={(e) => setSenderId(e.target.value)}>
-                <option value="">—</option>
-                {people.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({ROLE_LABEL[p.role]})
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-      )}
-      <label className="radio">
-        <input type="checkbox" checked={dateApprox} onChange={(e) => setDateApprox(e.target.checked)} />
-        Data przybliżona (np. pisma brak, datę znam z odpowiedzi)
-      </label>
       <label className="field">
         <span>Treść / notatka</span>
         <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
       </label>
-      <label className="field">
+      <div className="field-like">
         <span>{kind === "response" ? "Skan odpowiedzi (PDF, zdjęcia)" : "Załączniki (skan pisma, potwierdzenie nadania…)"}</span>
-        <input type="file" multiple accept=".pdf,image/*,.txt,.doc,.docx,.odt,.msg" onChange={(e) => setFiles([...(e.target.files ?? [])])} />
-      </label>
+        <div className="files" style={{ marginTop: 0 }}>
+          <label className="btn small file-pick">
+            Wybierz pliki
+            <input
+              type="file"
+              multiple
+              accept=".pdf,image/*,.txt,.doc,.docx,.odt,.msg"
+              onChange={(e) => {
+                addFiles([...(e.target.files ?? [])]);
+                e.target.value = ""; // the same file can be picked again after removing it
+              }}
+            />
+          </label>
+          {files.map((f, i) => (
+            <span key={i} className="file">
+              {f.name}
+              <button type="button" className="file-x" aria-label={`Usuń ${f.name}`} onClick={() => setFiles((all) => all.filter((x) => x !== f))}>
+                ✕
+              </button>
+            </span>
+          ))}
+          {!files.length && <span className="muted">albo upuść je tutaj</span>}
+        </div>
+      </div>
+      <details className="more" open={moreOpen}>
+        <summary>Więcej: inne daty{outgoing && people.length > 0 ? ", nadawca" : ""}</summary>
+        <div className="more-body">
+          {(outgoing || kind === "response") && (
+            <div className="row">
+              {kind === "response" ? (
+                <label className="field">
+                  <span>Data na piśmie (gdy inna)</span>
+                  <input type="date" value={letterDate} onChange={(e) => setLetterDate(e.target.value)} />
+                </label>
+              ) : (
+                <label className="field">
+                  <span>Spółdzielnia datuje je na (gdy inaczej)</span>
+                  <input type="date" value={registeredDate} onChange={(e) => setRegisteredDate(e.target.value)} />
+                </label>
+              )}
+              {outgoing && people.length > 0 && (
+                <label className="field">
+                  <span>Nadawca</span>
+                  <select value={senderId} onChange={(e) => setSenderId(e.target.value)}>
+                    <option value="">—</option>
+                    {people.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({ROLE_LABEL[p.role]})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
+          <label className="radio">
+            <input type="checkbox" checked={dateApprox} onChange={(e) => setDateApprox(e.target.checked)} />
+            Data przybliżona (np. pisma brak, datę znam z odpowiedzi)
+          </label>
+        </div>
+      </details>
       {outgoing && !event && (
         <fieldset>
           <legend>Termin odpowiedzi spółdzielni</legend>

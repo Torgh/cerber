@@ -8,14 +8,16 @@
 
 ## Funkcje
 
+- **Na dziś.** Ekran startowy zbiera następny krok z każdej sprawy, która czegoś wymaga, i najbliższe terminy ze wszystkich spraw.
 - **Lista według pilności.** Sprawy są podzielone na *Wymaga działania* (po terminie, odpowiedź do analizy, brak terminu), *W toku* i *Zamknięte*. Każdy wiersz pokazuje jedną dużą liczbę: **+26** dni po terminie na czerwono, **5** dni do terminu na bursztynowo, **?** gdy brakuje terminu, **skan** gdy odpowiedź czeka na analizę – oraz pasek, ile terminu już minęło.
 - **Etapy sprawy.** Szkic → czeka na odpowiedź → odpowiedź → eskalacja (ponaglenie, odwołanie do Rady Nadzorczej…) → zamknięta, z wynikiem: załatwiona, częściowo, odmowa, wycofana. Pismo do spółdzielni samo przestawia sprawę na „czeka”, jej odpowiedź – na „odpowiedź”, odwołanie – na „eskalację”.
 - **Terminy liczone jak w prawie.** Od dnia złożenia lub doręczenia pisma, w dniach kalendarzowych; koniec w sobotę, niedzielę lub święto przesuwa się na następny dzień roboczy (Kodeks cywilny art. 115, z Wielkanocą, Bożym Ciałem i Wigilią od 2025 r.). Termin wynika z **reguły regulaminu** dla kategorii spraw („usterki – 14 dni, Regulamin § 4”) albo jest **ustawiany ręcznie**, gdy regulamin nic nie mówi. Cerber nigdy nie zakłada domyślnej liczby dni: sprawa bez terminu jest oznaczona i prosi o jego ustawienie.
 - **Terminy w obie strony.** Odpowiedź spółdzielni spełnia otwarte terminy odpowiedzi i pokazuje, czy przyszła w terminie, czy *3 dni po terminie*. Zobowiązania z jej pism („wymiana pionu do 30.11”) i Twoje terminy – na przykład na odwołanie – są pilnowane tak samo.
 - **Oś terminu.** W sprawie pasek od Twojego pisma do terminu i dalej do dziś: na niebiesko czas, który spółdzielnia miała, w czerwone paski dni zwłoki.
-- **Następny krok.** Jedna karta mówi, co teraz zrobić, z jednym przyciskiem: otwórz gotowy projekt ponaglenia, skopiuj polecenie dla Claude'a („Przeanalizuj odpowiedź spółdzielni w sprawie #4”), ustaw brakujący termin, odhacz swój termin, wgraj odpowiedź.
+- **Oś czasu od najnowszych.** Trzy ostatnie zdarzenia i odpowiedzi do analizy są rozwinięte, starsze zwinięte do jednej linii. Rzadsze działania (edycja, dołączenie do innej sprawy, usunięcie) są w menu „⋯”.
+- **Następny krok.** Jedna karta, widoczna także przy przewijaniu długiej sprawy, mówi, co teraz zrobić, z jednym przyciskiem: otwórz gotowy projekt ponaglenia, skopiuj polecenie dla Claude'a („Przeanalizuj odpowiedź spółdzielni w sprawie #4”), ustaw brakujący termin, odhacz swój termin, wgraj odpowiedź.
 - **Niepełne odpowiedzi i sprawy bez ruchu.** Odpowiedź, która według analizy załatwia mniej niż połowę Twoich punktów, nie odhacza terminu na zielono – widać *½ odpowiedź niepełna*, a sprawa bez dalszych terminów trafia do „Wymaga działania” z propozycją ponaglenia o brakujące punkty. Sprawa z odpowiedzią, bez terminów i bez zdarzeń od 14 dni dostaje flagę *brak następnego kroku*.
-- **Skany i dokumenty.** PDF-y, zdjęcia, e-maile Outlooka (`.msg`) i inne pliki przy każdym zdarzeniu, do otwarcia jednym kliknięciem. Claude czyta z `.msg` nadawcę, adresatów, datę wysłania, treść i załączniki.
+- **Skany i dokumenty.** Skan upuszczony na sprawę otwiera formularz odpowiedzi spółdzielni z tym plikiem. PDF-y, zdjęcia, e-maile Outlooka (`.msg`) i inne pliki przy każdym zdarzeniu, do otwarcia jednym kliknięciem. Claude czyta z `.msg` nadawcę, adresatów, datę wysłania, treść i załączniki.
 - **Regulaminy.** Statut, regulaminy i ustawy wczytane z PDF-u z warstwą tekstową, z pliku tekstowego albo wklejone – podzielone na paragrafy, z wyszukiwarką odporną na odmianę słów („terminu” znajduje „termin”). Zeskanowany regulamin bez tekstu odczytuje Claude. Nowa wersja dokumentu zastępuje starą, która zostaje dla spraw ocenianych według niej.
 - **Daty pisma.** Oprócz daty złożenia lub otrzymania: data na piśmie spółdzielni („pismo z 11.09”, otrzymane 17.09 – widać, gdy pismo datowane w terminie przyszło po nim), data, którą spółdzielnia nadała Twojemu pismu, i znacznik daty przybliżonej.
 - **Przesuwane obietnice.** Gdy spółdzielnia znów przesuwa to samo („ankieta w lipcu”, „w sierpniu”, „do końca roku”), termin zachowuje historię: ile razy go przesunięto i ile razy dopiero po upływie.
@@ -107,10 +109,11 @@ app/
   api/export/[id]              zestawienie sprawy do druku (?format=md – Markdown)
   api/demo                     wczytanie / usunięcie danych demo
 proxy.ts                       API tylko dla żądań do 127.0.0.1 / localhost
-components/                    lista spraw, widok sprawy, formularze, regulaminy, ikony, motyw
+components/                    „Na dziś”, lista spraw, widok sprawy, formularze, regulaminy, ikony, motyw
 mcp/server.ts                  serwer MCP (stdio) – te same operacje i ten sam plik co aplikacja
 lib/
   types.ts                     model danych: sprawa, zdarzenie, termin, analiza, regulamin
+  nextStep.ts                  następny krok w sprawie (karta w sprawie i ekran „Na dziś”)
   ops.ts                       wszystkie zmiany danych (wspólne dla aplikacji i MCP)
   dates.ts                     terminy: dni kalendarzowe, weekendy i święta w Polsce
   status.ts                    po terminie, zbliża się, bez terminu, do analizy, niepełna odpowiedź,

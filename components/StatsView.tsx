@@ -1,10 +1,11 @@
 "use client";
 import { useMemo, useState } from "react";
-import { formatDate, plDays } from "@/lib/dates";
+import { formatDate, plDays, plural } from "@/lib/dates";
 import { personText } from "@/lib/format";
 import { stats, type Summary } from "@/lib/stats";
 import type { Person } from "@/lib/types";
 import type { AppState } from "./App";
+import { CaseLink } from "./CaseLink";
 import { PersonForm } from "./forms";
 
 function Tile({ n, label, tone }: { n: string; label: string; tone?: "late" | "ok" | "soon" }) {
@@ -41,13 +42,13 @@ function Table({ title, rows }: { title: string; rows: { name: string; s: Summar
           <thead>
             <tr>
               <th></th>
-              <th>Pisma</th>
-              <th>W terminie</th>
-              <th>Po terminie</th>
-              <th>Bez odp. po terminie</th>
-              <th>Mediana dni</th>
-              <th>Niepełne</th>
-              <th>Braki formalne</th>
+              <th className="num">Pisma</th>
+              <th className="num">W terminie</th>
+              <th className="num">Po terminie</th>
+              <th className="num">Bez odp. po terminie</th>
+              <th className="num">Mediana dni</th>
+              <th className="num">Niepełne</th>
+              <th className="num">Braki formalne</th>
             </tr>
           </thead>
           <tbody>
@@ -79,13 +80,13 @@ export default function StatsView({ app }: { app: AppState }) {
             <div className="stat-tiles">
               <Tile n={`${t.onTime}/${t.answered}`} label="odpowiedzi w terminie" tone={t.answered && t.onTime / t.answered >= 0.8 ? "ok" : "soon"} />
               <Tile n={t.medianDays !== undefined ? String(t.medianDays) : "—"} label="dni do odpowiedzi (mediana)" />
-              <Tile n={String(t.pendingLate)} label="pism bez odpowiedzi po terminie" tone={t.pendingLate ? "late" : undefined} />
-              <Tile n={String(t.incomplete)} label="niepełnych odpowiedzi" tone={t.incomplete ? "soon" : undefined} />
-              <Tile n={String(s.promises.moved)} label={`przesunięć obietnic${s.promises.broken ? `, ${s.promises.broken} po terminie` : ""}`} tone={s.promises.broken ? "late" : undefined} />
+              <Tile n={String(t.pendingLate)} label={`${plural(t.pendingLate, "pismo", "pisma", "pism")} bez odpowiedzi po terminie`} tone={t.pendingLate ? "late" : undefined} />
+              <Tile n={String(t.incomplete)} label={plural(t.incomplete, "niepełna odpowiedź", "niepełne odpowiedzi", "niepełnych odpowiedzi")} tone={t.incomplete ? "soon" : undefined} />
+              <Tile n={String(s.promises.moved)} label={`${plural(s.promises.moved, "przesunięcie obietnicy", "przesunięcia obietnic", "przesunięć obietnic")}${s.promises.broken ? `, ${s.promises.broken} po terminie` : ""}`} tone={s.promises.broken ? "late" : undefined} />
             </div>
             {t.maxLate && (
               <p className="muted">
-                Najdłużej: {plDays(t.maxLate.days)} po terminie – <a href={`#sprawa-${t.maxLate.caseId}`}>#{t.maxLate.caseId}</a>, pismo z {formatDate(t.maxLate.letterDate)}.
+                Najdłużej: {plDays(t.maxLate.days)} po terminie – <CaseLink app={app} id={t.maxLate.caseId}>#{t.maxLate.caseId}</CaseLink>, pismo z {formatDate(t.maxLate.letterDate)}.
               </p>
             )}
             <Table title="Według lat (data mojego pisma)" rows={s.byYear.map((y) => ({ name: y.year, s: y.s }))} />
@@ -96,7 +97,7 @@ export default function StatsView({ app }: { app: AppState }) {
                 <ul style={{ margin: 0, paddingLeft: 18 }}>
                   {s.promises.items.map((p, i) => (
                     <li key={i}>
-                      <a href={`#sprawa-${p.caseId}`}>#{p.caseId}</a> {p.label}: {p.dates.map((d) => formatDate(d)).join(" → ")}
+                      <CaseLink app={app} id={p.caseId}>#{p.caseId}</CaseLink> {p.label}: {p.dates.map((d) => formatDate(d)).join(" → ")}
                       {p.broken ? <span className="tone-late"> ({p.broken}× po terminie)</span> : null}
                     </li>
                   ))}
@@ -120,17 +121,27 @@ export default function StatsView({ app }: { app: AppState }) {
                     {[...s.records].reverse().map((r) => (
                       <tr key={`${r.caseId}-${r.letter.id}`}>
                         <td>
-                          <a href={`#sprawa-${r.caseId}`}>#{r.caseId}</a>
+                          <CaseLink app={app} id={r.caseId}>#{r.caseId}</CaseLink>
                         </td>
                         <td>
                           {formatDate(r.letter.date)} {r.letter.title}
                         </td>
                         <td>{formatDate(r.due)}</td>
-                        <td>{r.reply ? `${formatDate(r.reply.date)}${r.reply.reference ? ` · ${r.reply.reference}` : ""}` : "—"}</td>
-                        <td className={r.late ? "tone-late" : r.pending ? "muted" : "tone-ok"}>
-                          {r.pending ? (r.late ? `brak, ${plDays(r.late)} po terminie` : "czeka") : r.late ? `${plDays(r.late)} po terminie` : "w terminie"}
-                          {r.incomplete ? " · niepełna" : ""}
-                          {r.formal.length ? ` · ${r.formal.join(", ")}` : ""}
+                        <td>
+                          {r.reply ? (
+                            `${formatDate(r.reply.date)}${r.reply.reference ? ` · ${r.reply.reference}` : ""}`
+                          ) : r.doneAt ? (
+                            <span className="muted">bez pisma – termin odhaczony {formatDate(r.doneAt)}</span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td>
+                          <span className={r.late ? "tone-late" : r.pending ? "muted" : "tone-ok"}>
+                            {r.pending ? (r.late ? `brak, ${plDays(r.late)} po terminie` : "czeka") : r.late ? `${plDays(r.late)} po terminie` : "w terminie"}
+                          </span>
+                          {r.incomplete && <span className="tone-soon"> · niepełna</span>}
+                          {r.formal.length > 0 && <span className="tone-late"> · {r.formal.join(", ")}</span>}
                         </td>
                       </tr>
                     ))}
