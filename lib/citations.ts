@@ -35,8 +35,10 @@ export const CITATION_LABEL: Record<CitationStatus, string> = {
 };
 
 const UNIT = `(?:\\s*,?\\s*(?:§\\s*\\d+[a-z]?|ust\\.\\s*\\d+[a-z]?|pkt\\s*\\d+[a-z]?|lit\\.\\s*[a-z])(?:[${SUP_CLASS}]+|\\[\\w+\\]|\\^\\w+)?(?![a-ząćęłńóśźż]))`;
+/** Units of a "§": another "§" after it is another paragraph, not a part of this one. */
+const PLAIN_UNIT = UNIT.replace("§\\s*\\d+[a-z]?|", "");
 const NUMBER = `\\d+[a-z]{0,2}(?![a-ząćęłńóśźż])(?:[${SUP_CLASS}]+|\\[\\w+\\]|\\^\\w+)?`;
-const CITE = new RegExp(`(§|\\bart\\.)\\s*(${NUMBER})(${UNIT}*)`, "gi");
+const CITE = new RegExp(`(?:(§)\\s*(${NUMBER})(${PLAIN_UNIT}*)|\\b(art\\.)\\s*(${NUMBER})(${UNIT}*))`, "gi");
 /** "art. 26 i 26a ustawy…", "art. 61 pkt 1, 62 ust. 1": the numbers after the first one. */
 const MORE = new RegExp(`^\\s*(?:,|i|oraz|lub)\\s+(${NUMBER})(${UNIT}*)(?=\\s*(?:,\\s*\\d|i\\s+\\d|oraz\\s+\\d|ustaw|praw|kodeks|statut|regulamin|k\\.\\s?c|usm|$))`, "i");
 
@@ -51,9 +53,10 @@ interface Hit {
 function hits(text: string): Hit[] {
   const out: Hit[] = [];
   for (const m of text.matchAll(CITE)) {
-    const sign = m[1] === "§" ? "§" : "art.";
+    const sign = m[1] ? "§" : "art.";
+    const [number, units] = m[1] ? [m[2], m[3]] : [m[5], m[6]];
     let end = m.index + m[0].length;
-    out.push({ raw: m[0].trim(), ref: `${sign} ${m[2]}`, units: m[3], start: m.index, end });
+    out.push({ raw: m[0].trim(), ref: `${sign} ${number}`, units, start: m.index, end });
     for (let more = MORE.exec(text.slice(end)); more; more = MORE.exec(text.slice(end))) {
       const start = end + more[0].indexOf(more[1]);
       end += more[0].length;
@@ -77,7 +80,7 @@ function named(text: string, docs: RulesDoc[]): (Doc & { at: number; end: number
   }
   const statute = /\bstatu(?:t|cie)\w*/i.exec(text);
   if (statute) found.push({ doc: docs.find((d) => d.kind === "statute"), title: "Statut", at: statute.index, end: statute.index + statute[0].length });
-  for (const m of text.matchAll(/\bregulamin\w*/gi)) {
+  for (const m of text.matchAll(/\bregulamin\w*|\breg\.(?=\s)/gi)) {
     const said = new Set(words(text.slice(m.index, m.index + 90)));
     const scored = docs
       .filter((d) => d.kind === "rules" || d.kind === "other")
@@ -156,6 +159,16 @@ export function checkCitations(text: string, rules: RulesDoc[]): Citation[] {
   // "art. 5 ust. 2 tej ustawy": the act cited just before.
   all.forEach((h, i) => {
     if (i && /^\s*(?:tej(?:że)? ustawy|tego(?:ż)? (?:statutu|regulaminu|kodeksu))/i.test(text.slice(h.end))) found[i] = found[i - 1];
+  });
+  all.forEach((h, i) => {
+    if (found[i] || !i) return;
+    // "§ 2 ust. 1 lit. b, c; § 6 ust. 5": the same document goes on.
+    if (/^(?:\s*(?:,|i|oraz)?\s*(?:lit\.|pkt|ust\.)?\s*(?:[a-z]|\d+)(?![\p{L}\d]))*\s*[,;]?\s*(?:i|oraz)?\s*$/iu.test(text.slice(all[i - 1].end, h.start))) found[i] = found[i - 1];
+    // "§ 5 ust. 2 Regulaminu", when the letter has named one set of rules before.
+    else if (/^\s*(?:tego |ww\. |w\/w |powyższego )?regulaminu(?![\p{L}])/iu.test(text.slice(h.end))) {
+      const before = new Set(found.slice(0, i).filter((d) => d?.doc && (d.doc.kind === "rules" || d.doc.kind === "other")).map((d) => d!.doc!));
+      if (before.size === 1) found[i] = found.slice(0, i).findLast((d) => d?.doc && before.has(d.doc));
+    }
   });
   const out = all.map((h, i) => check(h, found[i]));
   const seen = new Set<string>();

@@ -268,7 +268,7 @@ describe("case report", () => {
     expect(md).toContain("10 dni po terminie; odpowiedź niepełna");
     expect(md).toContain("Spółdzielnia: Ekspertyza – NIESPEŁNIONE – 45 dni po terminie");
     expect(md).toContain("Termin przesuwany 1×, 1× dopiero po jego upływie: 31 paź 2025 → 30 wrz 2026.");
-    expect(md).toContain("05 wrz 2025 (OS-4509/AG): bez odpowiedzi – Zgłosić Straży Miejskiej");
+    expect(md).toContain("niezałatwiony – Zgłosić Straży Miejskiej");
     expect(md).toContain("## Braki formalne odpowiedzi");
 
     const waiting = reportMarkdown(db.cases[1], db, "2026-11-14");

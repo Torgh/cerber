@@ -107,9 +107,22 @@ export interface FileRef {
   pages?: number;
 }
 
+/** Why a point is not settled. Without it a letter says only that the point is still open. */
+export type Gap = "skipped" | "refused" | "undone";
+
+export const GAP_LABEL: Record<Gap, string> = {
+  skipped: "pominięty w piśmie",
+  refused: "odmowa",
+  undone: "odpowiedź bez wykonania lub terminu",
+};
+
+/** What the cooperative says instead of settling a matter (lib/excuses.ts). */
+export type ExcuseKey = "no_money" | "in_progress" | "use_form" | "gdpr" | "admin_signed" | "not_ours" | "no_fault_found";
+
 export interface AnalysisPoint {
   point: string;
   answered: "yes" | "partly" | "no";
+  gap?: Gap;
   /** For me; never goes into a letter. */
   note?: string;
   /** A paragraph ready for my next letter. */
@@ -138,6 +151,8 @@ export interface Analysis {
   issues?: { text: string; source?: string }[];
   /** The form of the reply: who signed it, whether it gives reasons and says how to appeal. */
   formal?: Formal;
+  /** Arguments of the cooperative worth answering in the next letter. */
+  excuses?: ExcuseKey[];
   nextStep?: string;
 }
 
@@ -191,6 +206,8 @@ export interface CaseEvent {
   authority?: string;
   /** An incomplete reply I decided to leave as it is (waiting for a promise, not worth another letter). */
   accepted?: boolean;
+  /** I have proof that my letter was delivered, kept outside Cerber. */
+  proof?: boolean;
 }
 
 export type Party = "coop" | "me";
@@ -261,6 +278,12 @@ export interface Draft {
   senderId?: string;
   /** To go with the letter (photos of the problem). */
   files?: FileRef[];
+  /** Days I give for the answer in this letter: its deadline once it is sent. */
+  replyDays?: number;
+  /** A deadline of mine that sending this letter meets. */
+  meets?: string;
+  /** Other cases this letter is about: once sent, it goes on their timelines too. */
+  also?: number[];
   /** Sent on this date: the letter is the event sentEventId on the timeline. */
   sentAt?: string;
   sentEventId?: string;
@@ -378,6 +401,8 @@ export interface FilingRule {
   memberOnly?: boolean;
   /** "wzór z Załącznika nr 1". */
   form?: string;
+  /** The text of that form, with {fields} to fill in (lib/template.ts). */
+  template?: string;
   source: string;
 }
 
@@ -388,6 +413,9 @@ export interface Coop {
   /** "Administracja Osiedla …", when letters go there. */
   adminName?: string;
   adminAddress?: string;
+  /** Where letters go by e-mail. */
+  email?: string;
+  adminEmail?: string;
   /** The city written beside the date. */
   city?: string;
   demo?: boolean;

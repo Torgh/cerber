@@ -5,17 +5,18 @@
  */
 import { daysBetween, formatDate, plDays } from "./dates";
 import { eventDates, personText } from "./format";
-import { deadlineState, formalIssues, promiseMoves } from "./status";
+import { deadlineState, formalIssues, pointLabel, promiseMoves } from "./status";
 import { CATEGORY_LABEL, EVENT_LABEL, METHOD_LABEL, OUTCOME_LABEL, OUTGOING_KINDS, STAGE_LABEL, type Case, type Db } from "./types";
 
 type Block = { h: string } | { p: string } | { list: string[] } | { table: { head: string[]; rows: string[][] } };
 
-function blocks(c: Case, db: Db, today: string): Block[] {
+/** `outside`: for someone else to read – without notes, calls, my own deadlines and remarks from the analysis. */
+function blocks(c: Case, db: Db, today: string, outside = false): Block[] {
   const out: Block[] = [];
   const outcome = c.stage === "closed" && c.outcome ? ` – ${OUTCOME_LABEL[c.outcome]}` : "";
   out.push({ p: `${CATEGORY_LABEL[c.category]} · ${STAGE_LABEL[c.stage]}${outcome} · stan na ${formatDate(today)}` });
   if (c.description) out.push({ p: c.description });
-  if (c.related?.length) {
+  if (c.related?.length && !outside) {
     const rel = c.related.map((id) => db.cases.find((x) => x.id === id)).filter(Boolean).map((o) => `#${o!.id} ${o!.title}`);
     if (rel.length) out.push({ p: `Powiązane sprawy: ${rel.join("; ")}` });
   }
@@ -24,7 +25,7 @@ function blocks(c: Case, db: Db, today: string): Block[] {
   out.push({
     table: {
       head: ["Data", "Strona", "Pismo / zdarzenie", "Sygnatura", "Uwagi"],
-      rows: c.events.map((e) => {
+      rows: c.events.filter((e) => !outside || OUTGOING_KINDS.includes(e.kind) || e.kind === "response" || e.kind === "inspection").map((e) => {
         const sender = e.senderId ? db.people.find((p) => p.id === e.senderId) : undefined;
         const who = e.kind === "response" ? "spółdzielnia" : OUTGOING_KINDS.includes(e.kind) ? (sender ? personText(db, sender) : "ja") : "";
         const notes = [EVENT_LABEL[e.kind], e.method && METHOD_LABEL[e.method], ...eventDates(e), e.files.length ? `załączniki: ${e.files.length}` : ""].filter(Boolean);
@@ -69,7 +70,7 @@ function blocks(c: Case, db: Db, today: string): Block[] {
     });
   }
 
-  const tasks = c.deadlines.filter((d) => d.type === "task");
+  const tasks = c.deadlines.filter((d) => d.type === "task" && (!outside || d.party === "coop"));
   if (tasks.length) {
     out.push({ h: "Zobowiązania i terminy" });
     out.push({
@@ -85,17 +86,29 @@ function blocks(c: Case, db: Db, today: string): Block[] {
   }
 
   const unanswered = c.events.flatMap((e) =>
-    (e.analysis?.points ?? []).filter((p) => p.answered !== "yes").map((p) => `${formatDate(e.date)}${e.reference ? ` (${e.reference})` : ""}: ${p.answered === "no" ? "bez odpowiedzi" : "częściowo"} – ${p.point}${p.note ? ` (${p.note})` : ""}`),
+    (e.analysis?.points ?? []).filter((p) => p.answered !== "yes").map((p) => `${formatDate(e.date)}${e.reference ? ` (${e.reference})` : ""}: ${pointLabel(p)} – ${p.point}${p.note && !outside ? ` (${p.note})` : ""}`),
   );
-  if (unanswered.length) out.push({ h: "Punkty bez pełnej odpowiedzi" }, { list: unanswered });
+  if (unanswered.length) out.push({ h: "Punkty niezałatwione" }, { list: unanswered });
 
   const formal = c.events.filter((e) => formalIssues(e.analysis).length).map((e) => `${formatDate(e.date)}${e.reference ? ` (${e.reference})` : ""}: ${formalIssues(e.analysis).join(", ")}`);
   if (formal.length) out.push({ h: "Braki formalne odpowiedzi" }, { list: formal });
 
-  const issues = c.events.flatMap((e) => (e.analysis?.issues ?? []).map((i) => `${formatDate(e.date)}: ${i.text}${i.source ? ` (${i.source})` : ""}`));
+  const issues = outside ? [] : c.events.flatMap((e) => (e.analysis?.issues ?? []).map((i) => `${formatDate(e.date)}: ${i.text}${i.source ? ` (${i.source})` : ""}`));
   if (issues.length) out.push({ h: "Zastrzeżenia" }, { list: issues });
 
   out.push({ p: "Zestawienie przygotowane w Cerberze na podstawie zapisanych pism. Daty odpowiedzi to daty otrzymania, chyba że podano datę pisma." });
+  return out;
+}
+
+/** The chronology as lines of text, to enclose with a complaint. */
+export function chronology(c: Case, db: Db, today: string): { text: string; heading?: boolean }[] {
+  const out: { text: string; heading?: boolean }[] = [{ text: `Zestawienie przebiegu sprawy: ${c.title}`, heading: true }];
+  for (const b of blocks(c, db, today, true)) {
+    if ("h" in b) out.push({ text: "" }, { text: b.h, heading: true });
+    else if ("p" in b) out.push(...b.p.split("\n").map((text) => ({ text })));
+    else if ("list" in b) out.push(...b.list.map((x) => ({ text: `- ${x}` })));
+    else out.push(...b.table.rows.map((r) => ({ text: `- ${r.map((x, i) => (x && x !== "—" ? (i ? `${b.table.head[i].toLowerCase()}: ${x}` : x) : "")).filter(Boolean).join("; ")}` })));
+  }
   return out;
 }
 

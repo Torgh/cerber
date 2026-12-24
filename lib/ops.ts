@@ -5,8 +5,9 @@
  */
 import { nanoid } from "nanoid";
 import { deadlineFrom, formatLong, isValidDate } from "./dates";
-import { replyRule } from "./filing";
+import { filingRule, replyRule } from "./filing";
 import { canonRef, splitSections } from "./rules";
+import { TEMPLATE_FIELDS, unknownFields } from "./template";
 import {
   OUTGOING_KINDS,
   type Addressee,
@@ -20,10 +21,12 @@ import {
   type Deadline,
   type DeadlineBasis,
   type DeadlineMove,
+  type Decision,
   type Draft,
   type EventKind,
   type FileRef,
   type FilingRule,
+  type Gap,
   type LawInfo,
   type Method,
   type Organ,
@@ -35,6 +38,7 @@ import {
   type RulesDoc,
   type RulesKind,
   type RulesSection,
+  type Signer,
   type Stage,
 } from "./types";
 
@@ -112,6 +116,7 @@ export interface CasePatch {
   stage?: Stage;
   outcome?: Outcome | null;
   urgent?: boolean;
+  topic?: string;
 }
 
 export function updateCase(db: Db, id: number, patch: CasePatch): Case {
@@ -124,6 +129,7 @@ export function updateCase(db: Db, id: number, patch: CasePatch): Case {
   if (patch.description !== undefined) c.description = patch.description.trim() || undefined;
   if (patch.stage !== undefined) c.stage = patch.stage;
   if (patch.urgent !== undefined) c.urgent = patch.urgent || undefined;
+  if (patch.topic !== undefined) c.topic = patch.topic || undefined;
   if (patch.outcome !== undefined) c.outcome = patch.outcome ?? undefined;
   if (c.stage !== "closed") c.outcome = undefined;
   touch(db, c);
@@ -133,7 +139,10 @@ export function updateCase(db: Db, id: number, patch: CasePatch): Case {
 export function deleteCase(db: Db, id: number): Case {
   const c = getCase(db, id);
   db.cases = db.cases.filter((x) => x.id !== id);
-  for (const o of db.cases) if (o.related?.includes(id)) setRelated(o, o.related.filter((x) => x !== id));
+  for (const o of db.cases) {
+    if (o.related?.includes(id)) setRelated(o, o.related.filter((x) => x !== id));
+    for (const d of o.drafts) if (d.also?.includes(id)) d.also = d.also.length > 1 ? d.also.filter((x) => x !== id) : undefined;
+  }
   touch(db);
   return c;
 }
@@ -336,6 +345,8 @@ export interface EventPatch {
   addressee?: Addressee | null;
   authority?: string | null;
   accepted?: boolean;
+  /** I keep the proof of delivery outside Cerber. */
+  proof?: boolean;
 }
 
 /** The same letter in the other cases it is linked to (see shareEvent). */
@@ -385,6 +396,7 @@ function applyEventPatch(db: Db, c: Case, e: CaseEvent, patch: EventPatch) {
   if (patch.registeredDate !== undefined) e.registeredDate = patch.registeredDate && patch.registeredDate !== e.date ? patch.registeredDate : undefined;
   if (patch.dateApprox !== undefined) e.dateApprox = patch.dateApprox || undefined;
   if (patch.senderId !== undefined) e.senderId = patch.senderId || undefined;
+  if (patch.proof !== undefined) e.proof = patch.proof || undefined;
   touch(db, c);
 }
 
@@ -706,10 +718,47 @@ function appealDeadline(db: Db, c: Case, e: CaseEvent): Deadline | undefined {
   return d;
 }
 
-/** What a draft becomes when it is sent. */
-export type DraftMeta = Pick<Draft, "kind" | "addressee" | "authority" | "senderId" | "files">;
+export interface CompleteInput {
+  topic?: string;
+  /** Addressees of my letters, by event id. */
+  addressees?: Record<string, Addressee>;
+  /** About one reply: who signed it, what it decides, why its points (by index) are open. */
+  reply?: { eventId: string; signer?: Signer; decision?: Decision; gaps?: Record<number, Gap> };
+}
 
-function applyDraftMeta(db: Db, d: Draft, m: Partial<Record<keyof DraftMeta, unknown>>) {
+/**
+ * Fills in what an older case lacks (lib/complete.ts), as approved by the user. Deadlines already saved stay as they
+ * are; a refusal by an organ starts my time to appeal only when it has not run out yet.
+ */
+export function completeCase(db: Db, caseId: number, input: CompleteInput, todayIso: string): Case {
+  const c = getCase(db, caseId);
+  // Everything is checked first, so that nothing is saved in part.
+  const letters = Object.entries(input.addressees ?? {}).map(([id, to]) => ({ e: getEvent(c, id), to }));
+  for (const { e, to } of letters) {
+    if (!OUTGOING_KINDS.includes(e.kind)) throw new OpError("Adresata ma tylko pismo ode mnie.");
+    if (to === "external") throw new OpError("Nazwę organu zewnętrznego wpisz w edycji pisma.");
+  }
+  const r = input.reply;
+  const reply = r && getEvent(c, r.eventId);
+  if (r && !reply!.analysis) throw new OpError("Ta odpowiedź nie ma jeszcze analizy.");
+  if (input.topic) c.topic = input.topic;
+  for (const { e, to } of letters) updateEvent(db, c.id, e.id, { addressee: to }); // the same letter in other cases too
+  if (r) {
+    const a = reply!.analysis!;
+    if (r.signer) a.formal = { ...a.formal, signer: r.signer };
+    if (r.decision) a.decision = r.decision;
+    for (const [i, gap] of Object.entries(r.gaps ?? {})) if (a.points?.[Number(i)]) a.points[Number(i)].gap = gap;
+    const appeal = appealDeadline(db, c, reply!);
+    if (appeal && appeal.due < todayIso) c.deadlines = c.deadlines.filter((d) => d !== appeal);
+  }
+  touch(db, c);
+  return c;
+}
+
+/** What a draft becomes when it is sent. */
+export type DraftMeta = Pick<Draft, "kind" | "addressee" | "authority" | "senderId" | "files" | "replyDays" | "meets" | "also">;
+
+function applyDraftMeta(db: Db, c: Case, d: Draft, m: Partial<Record<keyof DraftMeta, unknown>>) {
   const meta = m as Partial<DraftMeta>;
   if (meta.kind && !OUTGOING_KINDS.includes(meta.kind)) throw new OpError("Projekt to pismo ode mnie (zgłoszenie, ponaglenie, odwołanie albo pismo).");
   if (meta.senderId) checkPerson(db, meta.senderId);
@@ -719,13 +768,26 @@ function applyDraftMeta(db: Db, d: Draft, m: Partial<Record<keyof DraftMeta, unk
   if (d.addressee !== undefined && d.addressee !== "external") d.authority = undefined;
   if (d.authority) d.addressee = "external";
   if (meta.senderId !== undefined) d.senderId = meta.senderId || undefined;
+  if (meta.replyDays !== undefined) {
+    if (meta.replyDays && (!Number.isInteger(meta.replyDays) || meta.replyDays < 1)) throw new OpError("Liczba dni musi być dodatnia.");
+    d.replyDays = meta.replyDays || undefined;
+  }
+  if (meta.meets !== undefined) {
+    if (meta.meets && !c.deadlines.some((x) => x.id === meta.meets && x.party === "me")) throw new OpError("Pismo może spełnić tylko Twój własny termin w tej sprawie.", 404);
+    d.meets = meta.meets || undefined;
+  }
+  if (meta.also !== undefined) {
+    const ids = [...new Set(meta.also)].filter((id) => id !== c.id);
+    for (const id of ids) getCase(db, id);
+    d.also = ids.length ? ids : undefined;
+  }
   if (meta.files?.length) d.files = [...(d.files ?? []), ...meta.files];
 }
 
 export function addDraft(db: Db, caseId: number, title: string, body: string, meta: DraftMeta = {}): Draft {
   const c = getCase(db, caseId);
   const d: Draft = { id: nanoid(10), at: now(), title: title.trim() || "Projekt pisma", body };
-  applyDraftMeta(db, d, meta);
+  applyDraftMeta(db, c, d, meta);
   c.drafts.push(d);
   touch(db, c);
   return d;
@@ -747,7 +809,7 @@ export function updateDraft(db: Db, caseId: number, draftId: string, patch: { ti
     if (!patch.body.trim()) throw new OpError("Pismo nie może być puste.");
     d.body = patch.body;
   }
-  applyDraftMeta(db, d, patch);
+  applyDraftMeta(db, c, d, patch);
   d.editedAt = now();
   touch(db, c);
   return d;
@@ -793,8 +855,11 @@ export function sendDraft(db: Db, caseId: number, draftId: string, input: Omit<E
   const kind = input.kind ?? draft.kind ?? "letter";
   if (!OUTGOING_KINDS.includes(kind)) throw new OpError("Wysłany projekt to pismo ode mnie (zgłoszenie, ponaglenie, odwołanie albo pismo).");
   const authority = input.authority ?? (input.addressee ? undefined : draft.authority);
+  // The time I gave in the letter is the one to watch.
+  const replyDeadline = input.replyDeadline === undefined && draft.replyDays ? { days: draft.replyDays, basis: "letter" as const, source: "termin wyznaczony w piśmie" } : input.replyDeadline;
   const res = addEvent(db, caseId, {
     ...input,
+    replyDeadline,
     kind,
     title: input.title?.trim() || draft.title,
     addressee: input.addressee ?? draft.addressee,
@@ -806,6 +871,12 @@ export function sendDraft(db: Db, caseId: number, draftId: string, input: Omit<E
   draft.body = draft.body.replaceAll("{data}", formatLong(input.date));
   draft.sentAt = res.event.date;
   draft.sentEventId = res.event.id;
+  const met = c.deadlines.find((d) => d.id === draft.meets && !d.doneAt);
+  if (met) {
+    met.doneAt = res.event.date;
+    met.doneEventId = res.event.id;
+  }
+  for (const id of draft.also ?? []) if (db.cases.some((x) => x.id === id && x.stage !== "closed")) shareEvent(db, caseId, res.event.id, id, replyDeadline).event.draftId = draft.id;
   return res;
 }
 
@@ -912,11 +983,16 @@ export function setOrganRule(db: Db, organ: Organ, patch: { reply?: OrganRuleInp
 
 /** Formal requirements of a category; without any, the rule is removed. */
 export function setFilingRule(db: Db, rule: FilingRule) {
+  const old = filingRule(db, rule.category);
+  if (rule.template === undefined) rule = { ...rule, template: old?.template }; // left as it is; "" removes it
+  const unknown = unknownFields(rule.template ?? "");
+  if (unknown.length) throw new OpError(`Nieznane pola we wzorze: ${unknown.map((x) => `{${x}}`).join(", ")}. Dostępne: ${Object.keys(TEMPLATE_FIELDS).map((x) => `{${x}}`).join(", ")}.`);
   db.filingRules = db.filingRules.filter((x) => x.category !== rule.category);
   const form = rule.form?.trim() || undefined;
-  if (rule.memberOnly || form) {
+  const template = rule.template?.trim() || undefined;
+  if (rule.memberOnly || form || template) {
     if (!rule.source?.trim()) throw new OpError("Podaj paragraf, z którego wynika wymóg.");
-    db.filingRules.push({ category: rule.category, memberOnly: rule.memberOnly || undefined, form, source: rule.source.trim() });
+    db.filingRules.push({ category: rule.category, memberOnly: rule.memberOnly || undefined, form, template, source: rule.source.trim() });
   }
   touch(db);
 }
@@ -924,7 +1000,7 @@ export function setFilingRule(db: Db, rule: FilingRule) {
 export function saveCoop(db: Db, input: Coop): Coop | undefined {
   const t = (s?: string) => s?.trim() || undefined;
   db.coop = t(input.name)
-    ? { name: input.name.trim(), address: t(input.address), adminName: t(input.adminName), adminAddress: t(input.adminAddress), city: t(input.city) }
+    ? { name: input.name.trim(), address: t(input.address), adminName: t(input.adminName), adminAddress: t(input.adminAddress), email: t(input.email), adminEmail: t(input.adminEmail), city: t(input.city) }
     : undefined;
   touch(db);
   return db.coop;

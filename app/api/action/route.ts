@@ -41,6 +41,8 @@ function run(db: Db, op: unknown, a: any): unknown {
       const { files: _files, ...meta } = a.meta ?? {}; // files come only through /api/upload
       return ops.addDraft(db, a.caseId, a.title, a.body, meta);
     }
+    case "completeCase":
+      return ops.completeCase(db, a.caseId, a.input, today());
     case "updateDraft": {
       const { files: _files, ...patch } = a.patch ?? {};
       return ops.updateDraft(db, a.caseId, a.draftId, patch);

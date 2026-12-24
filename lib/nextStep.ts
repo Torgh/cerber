@@ -1,6 +1,6 @@
 /** The one thing to do now in a case: shown on the case's card and on the "Na dziś" screen. */
 import { formatDate, plDays } from "./dates";
-import { answeredShare, unansweredReply, type CaseStatus } from "./status";
+import { answeredShare, askTask, unansweredReply, unproven, type CaseStatus } from "./status";
 import type { LetterVariant } from "./letters";
 import { organOf } from "./filing";
 import { ADDRESSEE_LABEL, OUTGOING_KINDS, type Case, type DeadlineRule, type EventKind } from "./types";
@@ -50,6 +50,19 @@ export function nextStep(c: Case, st: CaseStatus, rule?: DeadlineRule): Step | n
     };
   }
   const mine = lateMine ?? soonMine;
+  // askTask looks at the date itself; this one is known to be close or past.
+  if (mine && askTask({ ...c, deadlines: [mine.deadline] }, mine.deadline.due)) {
+    const { id, label, due } = mine.deadline;
+    const draft = st.unsent.find((d) => d.meets === id);
+    return {
+      tone: lateMine ? "late" : "normal",
+      kicker: "Twój termin",
+      title: label,
+      text: `${lateMine ? "Minął" : "Mija"} ${formatDate(due)}. ${draft ? `Projekt „${draft.title}” czeka na wysłanie.` : "Cerber ułoży pytanie do Spółdzielni; wysłanie go spełni ten termin."}`,
+      primary: draft ? { type: "open-draft", label: "Otwórz projekt", draftId: draft.id } : { type: "compose", label: "Przygotuj pismo", variant: "inquiry" },
+      secondary: { type: "done", label: "Zrobione", deadlineId: id },
+    };
+  }
   if (mine) {
     const { id, label, due, source, appeal, fromEventId } = mine.deadline;
     const fromCouncil = c.events.find((e) => e.id === fromEventId)?.analysis?.formal?.signer === "council";
@@ -97,13 +110,25 @@ export function nextStep(c: Case, st: CaseStatus, rule?: DeadlineRule): Step | n
   if (st.flags.includes("incomplete")) {
     const reply = unansweredReply(c)!;
     const sh = answeredShare(reply.analysis)!;
+    const promise = st.open.find((s) => s.deadline.party === "coop" && s.deadline.type === "task" && s.left >= 0)?.deadline;
+    const compose: StepAction = { type: "compose", label: "Przygotuj odpowiedź", variant: "missing" };
+    const wait: StepAction = { type: "accept", label: "Na razie czekam", eventId: reply.id };
+    if (promise)
+      return {
+        tone: "normal",
+        kicker: "Niepełna odpowiedź",
+        title: `Załatwiono ${sh.answered} z ${sh.total} punktów`,
+        text: `Spółdzielnia zapowiada: ${promise.label}, do ${formatDate(promise.due)}. ${c.urgent ? "Sprawa jest pilna, więc lepiej od razu upomnieć się o resztę." : "Możesz na to poczekać albo już teraz upomnieć się o resztę. Gdy termin minie, Cerber przygotuje ponaglenie."}${reply.analysis?.nextStep ? ` ${reply.analysis.nextStep}` : ""}`,
+        primary: c.urgent ? compose : wait,
+        secondary: c.urgent ? wait : compose,
+      };
     return {
       tone: "normal",
       kicker: "Niepełna odpowiedź",
       title: `Załatwiono ${sh.answered} z ${sh.total} punktów`,
-      text: `Odpowiedź z ${formatDate(reply.date)} przyszła, ale pomija większość Twoich punktów.${reply.analysis?.nextStep ? ` ${reply.analysis.nextStep}` : ""}`,
-      primary: { type: "compose", label: "Przygotuj odpowiedź", variant: "missing" },
-      secondary: st.next ? { type: "accept", label: "Na razie czekam", eventId: reply.id } : { type: "edit-case", label: "Zamknij sprawę" },
+      text: `Odpowiedź z ${formatDate(reply.date)} przyszła, ale nie załatwia większości Twoich punktów.${reply.analysis?.nextStep ? ` ${reply.analysis.nextStep}` : ""}`,
+      primary: compose,
+      secondary: st.next ? wait : { type: "edit-case", label: "Zamknij sprawę" },
     };
   }
   if (c.stage === "draft")
@@ -134,7 +159,7 @@ export function nextStep(c: Case, st: CaseStatus, rule?: DeadlineRule): Step | n
       tone: "normal",
       kicker: "Czekamy",
       title: left,
-      text: `${label} – do ${formatDate(due)}.${answered && advice ? `\n${advice}` : ""}`,
+      text: `${label} – do ${formatDate(due)}.${unproven(c).length ? " Brak potwierdzenia złożenia pisma: dołącz skan z pieczątką, potwierdzenie nadania albo wysłany e-mail." : ""}${answered && advice ? `\n${advice}` : ""}`,
       primary: { type: "event", label: "Wgraj odpowiedź", kind: "response" },
       secondary: answered ? { type: "event", label: "Nowe pismo", kind: "letter" } : undefined,
     };

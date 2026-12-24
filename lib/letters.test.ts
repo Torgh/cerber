@@ -54,6 +54,7 @@ describe("letters", () => {
 
   it("never lets private notes or dashes into a letter", () => {
     const { db, c } = withReply();
+    ops.setFilingRule(db, { category: "complaint", template: "{nadawca}\n{żądania}", source: "§ 1" });
     for (const variant of Object.keys(VARIANT_LABEL) as LetterVariant[]) {
       const l = replyLetter(db, c, "2026-11-20", { variant });
       expect(l.body).not.toMatch(/TAJN/);
@@ -81,7 +82,7 @@ describe("letters", () => {
     expect(suggestedVariants(c, "2026-09-12").slice(0, 2)).toEqual(["council", "missing"]);
     const m = replyLetter(db, c, "2026-09-12", { variant: "missing" }).body;
     expect(m).toContain("1. Zarząd pominął żądanie pomiaru hałasu. Podstawa: Statut § 14.");
-    expect(m).toContain("2. Godziny pracy: odpowiedź jest niepełna.");
+    expect(m).toContain("2. Godziny pracy: punkt załatwiono tylko częściowo.");
     expect(m).not.toContain("Kopia umowy");
     expect(replyLetter(db, c, "2026-09-12", { variant: "missing", points: [2] }).body).toContain("Kopia umowy");
     const a = replyLetter(db, c, "2026-09-12", { variant: "council" });

@@ -74,7 +74,8 @@ export function splitLaw(text: string): RulesSection[] {
     text: superscripts(t.slice(h.body, heads[i + 1]?.start ?? t.length))
       .replace(/\n\s*(?:Rozdział|Oddział|DZIAŁ|TYTUŁ|KSIĘGA|CZĘŚĆ)\s+[\dIVXLC]+[^\n]*(?:\n[^\n]*){0,6}\s*$/, "")
       .replace(/\n{2,}/g, "\n")
-      .trim(),
+      .trim()
+      .replace(/^\d+\)\s+(?=1\.\s)/, ""), // the mark of a footnote
   }));
 }
 
@@ -104,7 +105,7 @@ export function fold(s: string): string {
 
 /** Polish words change their endings; matching on the start of each word finds "terminu" for "termin". */
 function stem(w: string): string {
-  return w.length > 6 ? w.slice(0, Math.max(5, w.length - 3)) : w;
+  return w.length > 6 ? w.slice(0, Math.max(5, w.length - 3)) : w.length > 4 ? w.slice(0, -1) : w;
 }
 
 export interface RulesHit {
@@ -119,18 +120,18 @@ export function searchRules(docs: RulesDoc[], query: string, limit = 8, includeO
   const terms = [...new Set(fold(query).split(/[^a-z0-9§]+/).filter((w) => w.length >= 3).map(stem))];
   const refs = new Set([...query.matchAll(new RegExp(`(?:§|art\\.?)\\s*\\d+[a-z]{0,2}(?![a-z])(?:[${SUP_CLASS}]+|\\[\\w+\\]|\\^\\w+)?`, "gi"))].map((m) => canonRef(m[0])));
   const hits: RulesHit[] = [];
-  for (const doc of docs) {
-    if (doc.supersededBy && !includeOld) continue;
-    for (const s of doc.sections) {
-      const hay = fold(s.text);
-      let score = 0;
-      for (const term of terms) {
-        const n = hay.split(term).length - 1;
-        if (n) score += 1 + Math.min(n, 5) * 0.2;
-      }
-      if (refs.has(canonRef(s.ref))) score += 10;
-      if (score > 0) hits.push({ docId: doc.id, docTitle: doc.title, ref: s.ref, text: s.text, score });
-    }
+  const all = docs.filter((d) => !d.supersededBy || includeOld).flatMap((doc) => doc.sections.map((s) => ({ doc, s, hay: ` ${fold(s.text).replace(/[^a-z0-9§]+/g, " ")}` })));
+  // A word found in every paragraph says little; one found in a few says which paragraph it is.
+  const weight = terms.map((term) => Math.log((all.length + 1) / (all.filter((x) => x.hay.includes(` ${term}`)).length + 0.5)));
+  for (const { doc, s, hay } of all) {
+    let score = 0;
+    terms.forEach((term, i) => {
+      const n = hay.split(` ${term}`).length - 1;
+      if (n) score += weight[i] * (1 + Math.min(n, 5) * 0.2);
+    });
+    score /= Math.sqrt(1 + hay.length / 6000); // long paragraphs mention everything
+    if (refs.has(canonRef(s.ref))) score += 10;
+    if (score > 0) hits.push({ docId: doc.id, docTitle: doc.title, ref: s.ref, text: s.text, score });
   }
   return hits.sort((a, b) => b.score - a.score).slice(0, limit);
 }

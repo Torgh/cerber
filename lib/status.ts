@@ -1,6 +1,6 @@
 /** What needs attention in a case: overdue answers, deadlines coming up, missing deadlines, unread replies. */
 import { daysBetween } from "./dates";
-import { OUTGOING_KINDS, SIGNER_LABEL, type Analysis, type Case, type CaseEvent, type Deadline, type Draft } from "./types";
+import { GAP_LABEL, OUTGOING_KINDS, SIGNER_LABEL, type Analysis, type AnalysisPoint, type Case, type CaseEvent, type Deadline, type Draft } from "./types";
 
 /** "Coming up" means within this many days. */
 export const SOON_DAYS = 7;
@@ -36,6 +36,12 @@ export const FLAG_LABEL: Record<Flag, string> = {
 
 /** Flags that put a case under "Wymaga działania". */
 export const ACTION_FLAGS: Flag[] = ["overdue", "my-overdue", "to-analyze", "no-deadline", "draft-unsent", "incomplete", "stalled"];
+
+/** "załatwiony", "odmowa", "pominięty w piśmie"; only "niezałatwiony" when the analysis does not say why. */
+export function pointLabel(p: AnalysisPoint): string {
+  if (p.answered === "yes") return "załatwiony";
+  return p.gap ? GAP_LABEL[p.gap] : p.answered === "partly" ? "załatwiony częściowo" : "niezałatwiony";
+}
 
 /** How much of my letter the reply settles, from its analysis. Undefined without points. */
 export function answeredShare(a?: Analysis): { share: number; answered: number; total: number; missing: string[] } | undefined {
@@ -106,6 +112,27 @@ function isChased(c: Case, d: Deadline): boolean {
   const i = c.events.findLastIndex((e) => (e.kind === "reminder" || e.kind === "appeal") && e.date > d.due && e.id !== d.fromEventId && (e.authority ?? "") === (d.authority ?? ""));
   // A broken promise: the reminder settles nothing once it has been answered and the promise is still open.
   return i >= 0 && (d.type === "reply" || !c.events.slice(i + 1).some((e) => e.kind === "response"));
+}
+
+/** My own deadline that a letter settles ("Zapytać o wynik przeglądu"), once it is close or past. */
+export function askTask(c: Case, today: string): Deadline | undefined {
+  return c.deadlines.find((d) => d.party === "me" && !d.appeal && !d.doneAt && !d.dropped && daysBetween(today, d.due) <= SOON_DAYS && /^\s*(?:zapyta|spyta|napisa|wys[łl]a|poprosi|ponagli|złożyć (?:pismo|wniosek)|pismo|wniosek)/i.test(d.label));
+}
+
+/**
+ * Letters whose deadline is running and which have no proof of delivery: neither a file added after sending (the
+ * stamped copy, the receipt) nor my word that I keep it. The time to answer is counted from the delivery.
+ */
+export function unproven(c: Case): CaseEvent[] {
+  if (c.stage === "closed") return [];
+  return c.events.filter((e) => {
+    if (!OUTGOING_KINDS.includes(e.kind) || e.proof) return false;
+    if (!c.deadlines.some((d) => d.fromEventId === e.id && d.type === "reply" && !d.doneAt && !d.dropped)) return false;
+    const draft = c.drafts.find((d) => d.id === e.draftId);
+    if (e.draftId && !draft) return false; // a letter written in another case is asked about there
+    const enclosed = new Set(draft?.files?.map((f) => f.id));
+    return !e.files.some((f) => !enclosed.has(f.id));
+  });
 }
 
 /** The last reply, when it dodges most of my points and I have neither written back nor let it be. */

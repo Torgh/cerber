@@ -5,7 +5,7 @@
  */
 import { unitText } from "./citations";
 import { lawByKey, type LawKey } from "./laws";
-import { canonRef, fold } from "./rules";
+import { canonRef, fold, searchRules } from "./rules";
 import type { Addressee, Category, RulesDoc } from "./types";
 
 export interface Provision {
@@ -15,6 +15,10 @@ export interface Provision {
   /** "ust. 1 pkt 2" */
   unit?: string;
   claim: string;
+  /** Points it speaks to, by starts of words: "protokół" → the duty to write one. */
+  about?: string[];
+  /** Depends on facts Cerber does not know: offered, never picked by itself. */
+  optional?: boolean;
 }
 
 export interface Topic {
@@ -23,7 +27,8 @@ export interface Topic {
   category: Category;
   addressee: Addressee;
   urgent?: boolean;
-  /** Starts of words, without Polish letters. */
+  /** Starts of words, without Polish letters; `strong` ones decide what the problem is about. */
+  strong: string[];
   words: string[];
   demands: string[];
   basis: Provision[];
@@ -33,12 +38,12 @@ export interface Topic {
   outside?: { name: string; when: string; basis?: Provision };
 }
 
-const SAFE: Provision = { law: "pb", article: "61", unit: "pkt 1", claim: "właściciel lub zarządca ma obowiązek utrzymywać i użytkować budynek zgodnie z zasadami z art. 5 ust. 2 tej ustawy" };
-const CONDITION: Provision = { law: "pb", article: "5", unit: "ust. 2", claim: "budynek trzeba utrzymywać w należytym stanie technicznym" };
-const FIVE_YEARS: Provision = { law: "pb", article: "62", unit: "ust. 1 pkt 2", claim: "co najmniej raz na 5 lat trzeba skontrolować stan techniczny budynku, w tym instalację elektryczną" };
-const YEARLY: Provision = { law: "pb", article: "62", unit: "ust. 1 pkt 1", claim: "co najmniej raz w roku trzeba sprawdzić stan techniczny elementów budynku i instalacji, w tym gazowych i przewodów kominowych" };
-const PROTOCOL: Provision = { law: "pb", article: "62a", unit: "ust. 1", claim: "z kontroli sporządza się protokół" };
-const REPAIR: Provision = { law: "pb", article: "70", unit: "ust. 1", claim: "uszkodzenia stwierdzone w kontroli, które mogą zagrażać ludziom lub mieniu, trzeba usunąć w jej czasie lub bezpośrednio po niej" };
+const SAFE: Provision = { law: "pb", article: "61", unit: "pkt 1", claim: "właściciel lub zarządca ma obowiązek utrzymywać i użytkować budynek zgodnie z zasadami z art. 5 ust. 2 tej ustawy", about: ["stan ", "zabezpiecz", "odlacz", "napraw", "remont"] };
+const CONDITION: Provision = { law: "pb", article: "5", unit: "ust. 2", claim: "budynek trzeba utrzymywać w należytym stanie technicznym", about: ["stan ", "remont"] };
+const FIVE_YEARS: Provision = { law: "pb", article: "62", unit: "ust. 1 pkt 2", claim: "co najmniej raz na 5 lat trzeba skontrolować stan techniczny budynku, w tym instalację elektryczną", about: ["kontrol", "przeglad"] };
+const YEARLY: Provision = { law: "pb", article: "62", unit: "ust. 1 pkt 1", claim: "co najmniej raz w roku trzeba sprawdzić stan techniczny elementów budynku i instalacji, w tym gazowych i przewodów kominowych", about: ["kontrol", "przeglad"] };
+const PROTOCOL: Provision = { law: "pb", article: "62a", unit: "ust. 1", claim: "z kontroli sporządza się protokół", about: ["protok", "kontrol"] };
+const REPAIR: Provision = { law: "pb", article: "70", unit: "ust. 1", claim: "uszkodzenia stwierdzone w kontroli, które mogą zagrażać ludziom lub mieniu, trzeba usunąć w jej czasie lub bezpośrednio po niej", about: ["napraw", "wymian", "usuni", "odlacz"] };
 const SUPERVISION = {
   name: "Powiatowy Inspektorat Nadzoru Budowlanego",
   when: "gdy stan budynku lub instalacji może zagrażać ludziom albo mieniu, a spółdzielnia nie reaguje",
@@ -52,7 +57,8 @@ export const TOPICS: Topic[] = [
     category: "defect",
     addressee: "board",
     urgent: true,
-    words: ["elektr", "przepal", "zwegl", "przewod elek", "oswietl", "iskrz", "gniazd", "lampa", "oprawa", "zwarci", "porazen"],
+    strong: ["przepal", "zwegl", "iskrz", "zwarci", "porazen", "oswietl", "lamp"],
+    words: ["elektr", "przewod", "gniazd", "opraw", "swiatl"],
     demands: [
       "niezwłoczne odłączenie uszkodzonego elementu od zasilania i zabezpieczenie miejsca",
       "oględziny przez osobę z odpowiednimi uprawnieniami i przekazanie mi kopii protokołu (data, wykonawca, numer uprawnień, ustalenia)",
@@ -69,7 +75,8 @@ export const TOPICS: Topic[] = [
     category: "defect",
     addressee: "board",
     urgent: true,
-    words: ["gaz", "wentyl", "komin", "spalin", "czad", "ciag "],
+    strong: ["gaz", "wentyl", "komin", "spalin", "czad"],
+    words: ["ciag "],
     demands: [
       "niezwłoczne sprawdzenie instalacji przez osobę z odpowiednimi uprawnieniami",
       "usunięcie nieprawidłowości i pisemne potwierdzenie, że instalacja jest bezpieczna",
@@ -84,7 +91,8 @@ export const TOPICS: Topic[] = [
     label: "Przeciek, zalanie, wilgoć",
     category: "defect",
     addressee: "board",
-    words: ["przeciek", "ciekn", "zalan", "zalew", "wilgo", "grzyb", "plesn", "pion ", "pionu", "zaciek", "rura", "kanaliz"],
+    strong: ["przeciek", "ciekn", "wyciek", "zalan", "zalal", "zalew", "zaciek", "kanaliz", "plesn", "grzyb"],
+    words: ["wilgo", "pion ", "pionu", "rur", "kapie"],
     demands: [
       "ustalenie przyczyny i usunięcie przecieku lub źródła wilgoci",
       "oględziny z moim udziałem i spisanie protokołu szkody",
@@ -100,7 +108,8 @@ export const TOPICS: Topic[] = [
     label: "Dach, elewacja, balkon, konstrukcja",
     category: "defect",
     addressee: "board",
-    words: ["dach", "elewac", "balkon", "tynk", "pekni", "strop", "schod", "nawierzchni", "docieplen", "rynn"],
+    strong: ["dach", "elewac", "balkon", "tynk", "strop", "barier", "porecz", "docieplen", "rynn"],
+    words: ["pekni", "schod", "scian", "konstrukc"],
     demands: ["oględziny i ocenę stanu technicznego przez osobę z uprawnieniami budowlanymi", "zabezpieczenie miejsca, jeśli zagraża ludziom", "naprawę i podanie jej terminu", "przekazanie kopii protokołu ostatniej kontroli okresowej w zakresie tego elementu"],
     basis: [SAFE, CONDITION, YEARLY, PROTOCOL, REPAIR],
     search: "remont dach elewacja balkon naprawa",
@@ -108,20 +117,22 @@ export const TOPICS: Topic[] = [
   },
   {
     key: "equipment",
-    label: "Winda, domofon, ogrzewanie, brama",
+    label: "Winda, domofon, brama, monitoring",
     category: "defect",
     addressee: "board",
-    words: ["wind", "dzwig", "domofon", "ogrzew", "grzejnik", "kaloryf", "ciepla woda", "brama", "zapor", "szlaban", "monitoring"],
+    strong: ["wind", "dzwig", "domofon", "brama", "bramy", "zapor", "szlaban", "monitoring"],
+    words: ["klucz", "pilot", "kamer"],
     demands: ["usunięcie usterki i podanie terminu naprawy", "wyjaśnienie przyczyny, jeśli usterka się powtarza"],
     basis: [SAFE, CONDITION],
-    search: "domofon dźwig ogrzewanie szlaban brama naprawa",
+    search: "domofon dźwig winda szlaban brama",
   },
   {
     key: "vehicle",
     label: "Porzucony pojazd, odpady",
     category: "complaint",
     addressee: "board",
-    words: ["wrak", "porzucon", "pojazd", "samochod", " auto", "auta", "odpad", "smiec", "gruz"],
+    strong: ["wrak", "porzucon", "gruz", "bez tablic"],
+    words: ["pojazd", "samochod", "auto ", "auta ", "odpad", "smiec", "parking"],
     demands: [
       "ustalenie i wezwanie właściciela do usunięcia pojazdu lub odpadów",
       "ocenę przez rzeczoznawcę, czy pojazd nadaje się do użytku, jeśli jest potrzebna do dalszych kroków",
@@ -129,8 +140,8 @@ export const TOPICS: Topic[] = [
       "pisemną informację o podjętych krokach",
     ],
     basis: [
-      { law: "odpady", article: "26", unit: "ust. 1", claim: "posiadacz odpadów musi je niezwłocznie usunąć z miejsca, które nie jest do tego przeznaczone" },
-      { law: "odpady", article: "26", unit: "ust. 2", claim: "gdy tego nie zrobi, wójt, burmistrz lub prezydent miasta nakazuje usunięcie w drodze decyzji" },
+      { law: "odpady", article: "26", unit: "ust. 1", claim: "posiadacz odpadów musi je niezwłocznie usunąć z miejsca, które nie jest do tego przeznaczone", about: ["usuni", "wezwan", "wlasciciel"] },
+      { law: "odpady", article: "26", unit: "ust. 2", claim: "gdy tego nie zrobi, wójt, burmistrz lub prezydent miasta nakazuje usunięcie w drodze decyzji", about: ["wniosek", "decyz", "wydzial", "srodowisk"] },
     ],
     search: "parkowanie pojazdów nieużywanych usunięcie na koszt właściciela",
     outside: {
@@ -144,12 +155,13 @@ export const TOPICS: Topic[] = [
     label: "Kopie dokumentów, wgląd",
     category: "documents",
     addressee: "board",
-    words: ["dokument", "kopi", "wglad", "uchwal", "protokol", "faktur", "umow", "sprawozdan"],
+    strong: ["wglad", "kopi", "odpis"],
+    words: ["dokument", "uchwal", "protokol", "faktur", "umow", "sprawozdan", "plany "],
     demands: ["wydanie kopii następujących dokumentów: [wymień dokumenty i lata]", "podanie kosztu kopii i numeru rachunku przed ich sporządzeniem", "w razie odmowy pisemną odmowę z uzasadnieniem, osobno dla każdego dokumentu"],
     basis: [
-      { law: "usm", article: "8¹", unit: "ust. 1", claim: "członek spółdzielni ma prawo do kopii uchwał i protokołów organów, protokołów lustracji, rocznych sprawozdań finansowych oraz faktur i umów z osobami trzecimi" },
-      { law: "usm", article: "8¹", unit: "ust. 3", claim: "statut, regulaminy, uchwały, protokoły i sprawozdanie finansowe powinny być udostępnione na stronie internetowej spółdzielni" },
-      { law: "ps", article: "18", unit: "§ 3", claim: "odmowa wglądu do umów wymaga formy pisemnej" },
+      { law: "usm", article: "8¹", unit: "ust. 1", claim: "członek spółdzielni ma prawo do kopii uchwał i protokołów organów, protokołów lustracji, rocznych sprawozdań finansowych oraz faktur i umów z osobami trzecimi", about: ["kopi", "uchwal", "protok", "sprawozd", "faktur", "umow", "dokument", "plan"] },
+      { law: "usm", article: "8¹", unit: "ust. 3", claim: "statut, regulaminy, uchwały, protokoły i sprawozdanie finansowe powinny być udostępnione na stronie internetowej spółdzielni", about: ["stron", "strefa", "internet", "regulamin"] },
+      { law: "ps", article: "18", unit: "§ 3", claim: "odmowa wglądu do umów wymaga formy pisemnej", about: ["umow", "wglad", "odmow"] },
     ],
     search: "udostępnianie dokumentów członkom wniosek kopie",
   },
@@ -158,11 +170,12 @@ export const TOPICS: Topic[] = [
     label: "Fundusz remontowy, koszty nieruchomości",
     category: "documents",
     addressee: "board",
-    words: ["fundusz", "remontow", "koszty nieruch", "gzm", "saldo", "plan gospod", "plan remont"],
+    strong: ["fundusz", "saldo", "gzm"],
+    words: ["remontow", "koszty nieruch", "plan gospod", "plan remont", "plany remont"],
     demands: ["przedstawienie rozliczenia wpływów i wydatków funduszu remontowego mojej nieruchomości za lata [podaj lata]", "przedstawienie przychodów i kosztów eksploatacji tej nieruchomości za ten sam okres", "podanie aktualnego salda funduszu remontowego nieruchomości"],
     basis: [
-      { law: "usm", article: "4", unit: "ust. 4¹", claim: "zarząd prowadzi odrębnie dla każdej nieruchomości ewidencję i rozliczenie przychodów i kosztów oraz wpływów i wydatków funduszu remontowego" },
-      { law: "usm", article: "8¹", unit: "ust. 1", claim: "członek spółdzielni ma prawo do kopii uchwał, protokołów i rocznych sprawozdań finansowych" },
+      { law: "usm", article: "4", unit: "ust. 4¹", claim: "zarząd prowadzi odrębnie dla każdej nieruchomości ewidencję i rozliczenie przychodów i kosztów oraz wpływów i wydatków funduszu remontowego", about: ["rozlicz", "fundusz", "saldo", "koszt", "przychod", "gzm"] },
+      { law: "usm", article: "8¹", unit: "ust. 1", claim: "członek spółdzielni ma prawo do kopii uchwał, protokołów i rocznych sprawozdań finansowych", about: ["kopi", "uchwal", "protok", "sprawozd", "plan"] },
     ],
     search: "fundusz remontowy nieruchomość ewidencja rozliczenie",
   },
@@ -171,11 +184,12 @@ export const TOPICS: Topic[] = [
     label: "Opłaty, podwyżka, rozliczenie mediów",
     category: "billing",
     addressee: "board",
-    words: ["oplat", "podwyzk", "czynsz", "rozlicz", "doplat", "nadplat", "wodomierz", "licznik", "zaliczk"],
+    strong: ["podwyzk", "czynsz", "doplat", "nadplat", "wodomierz", "rozlicz", "kalkulac"],
+    words: ["oplat", "licznik", "zaliczk"],
     demands: ["przedstawienie kalkulacji opłat i sposobu wyliczenia kwoty", "korektę rozliczenia, jeśli zawiera błąd", "wskazanie uchwały lub regulaminu, na których opiera się naliczenie"],
     basis: [
-      { law: "usm", article: "4", unit: "ust. 6⁴", claim: "na żądanie członka lub właściciela lokalu spółdzielnia ma obowiązek przedstawić kalkulację wysokości opłat" },
-      { law: "usm", article: "4", unit: "ust. 7", claim: "o zmianie opłat trzeba zawiadomić co najmniej 3 miesiące naprzód na koniec miesiąca, a zmiana wymaga pisemnego uzasadnienia" },
+      { law: "usm", article: "4", unit: "ust. 6⁴", claim: "na żądanie członka lub właściciela lokalu spółdzielnia ma obowiązek przedstawić kalkulację wysokości opłat", about: ["kalkul", "oplat", "wylicz"] },
+      { law: "usm", article: "4", unit: "ust. 7", claim: "o zmianie opłat trzeba zawiadomić co najmniej 3 miesiące naprzód na koniec miesiąca, a zmiana wymaga pisemnego uzasadnienia", about: ["podwyz", "zmian", "zawiad", "uzasadn"] },
     ],
     search: "opłaty rozliczenie reklamacja termin woda ciepło",
   },
@@ -184,7 +198,8 @@ export const TOPICS: Topic[] = [
     label: "Hałas, uciążliwi sąsiedzi",
     category: "complaint",
     addressee: "board",
-    words: ["halas", "glosn", "cisza nocn", "sasiad", "imprez", "uciazliw", "drgani"],
+    strong: ["halas", "glosn", "cisz", "imprez", "drgani"],
+    words: ["sasiad", "uciazliw", "muzyk"],
     demands: ["podjęcie działań wobec osoby naruszającej porządek domowy", "pisemną informację o podjętych krokach"],
     basis: [{ law: "kc", article: "144", claim: "właściciel nieruchomości powinien powstrzymywać się od działań, które zakłócałyby korzystanie z nieruchomości sąsiednich ponad przeciętną miarę" }],
     search: "cisza nocna hałas porządek domowy zakłócanie",
@@ -194,16 +209,81 @@ export const TOPICS: Topic[] = [
     label: "Porządek, zieleń, części wspólne",
     category: "complaint",
     addressee: "admin",
-    words: ["brud", "sprzat", "czystos", "zielen", "krzak", "drzew", "traw", "snieg", "lod ", "suszarn", "piwnic", "klatk"],
+    strong: ["brud", "sprzat", "suszarn", "krzak", "trawn", "kosz"],
+    words: ["czystos", "zielen", "drzew", "traw", "piwnic", "klatk", "ogrodz", "roslin"],
     demands: ["usunięcie zgłoszonych nieprawidłowości", "podanie terminu i osoby odpowiedzialnej"],
     basis: [],
     search: "czystość porządek klatki schodowe tereny zielone obowiązki administracji",
+  },
+  {
+    key: "heating",
+    label: "Ogrzewanie, ciepła woda",
+    category: "defect",
+    addressee: "board",
+    strong: ["ogrzew", "grzejnik", "kaloryf", "ciepl", "zimn", "stopni "],
+    words: ["temperatur", "wezel"],
+    demands: ["przywrócenie ogrzewania lub ciepłej wody i podanie terminu naprawy", "pomiar temperatury w lokalu lub wody w kranie z moim udziałem i przekazanie mi wyniku", "wyjaśnienie przyczyny i obniżenie opłat za czas przerwy, jeśli wynika to z regulaminu"],
+    basis: [SAFE, CONDITION],
+    search: "ogrzewanie ciepła woda temperatura przerwa bonifikata",
+  },
+  {
+    key: "pavement",
+    label: "Chodniki, odśnieżanie, śliskość",
+    category: "defect",
+    addressee: "admin",
+    strong: ["chodnik", "odsniez", "slisk", "oblodz", "snieg", "lod ", "nawierzchn"],
+    words: ["dziur", "przewroc", "posliz", "schod", "jezdni"],
+    demands: ["niezwłoczne zabezpieczenie i uprzątnięcie albo naprawę wskazanego miejsca", "podanie, kto odpowiada za to miejsce i jak często jest sprawdzane", "podanie ubezpieczyciela i numeru polisy, jeśli doszło do szkody"],
+    basis: [
+      SAFE,
+      { law: "czystosc", article: "5", unit: "ust. 1 pkt 4", claim: "właściciel lub zarządca nieruchomości zapewnia uprzątnięcie błota, śniegu i lodu z drogi dla pieszych położonej wzdłuż nieruchomości", about: ["snieg", "lod", "slisk", "chodnik", "uprzat"] },
+      { law: "kc", article: "415", claim: "kto z winy swej wyrządził drugiemu szkodę, obowiązany jest do jej naprawienia", optional: true },
+    ],
+    search: "chodnik odśnieżanie śnieg teren nieruchomości",
+  },
+  {
+    key: "pests",
+    label: "Szkodniki: gryzonie, insekty",
+    category: "defect",
+    addressee: "board",
+    strong: ["szczur", "mysz", "gryzon", "karaluch", "prusak", "pluskw", "insekt", "szkodnik", "deratyz", "dezynsek"],
+    words: ["robak", "golebi"],
+    demands: ["przeprowadzenie deratyzacji lub dezynsekcji i podanie jej terminu", "usunięcie przyczyny, w tym zabezpieczenie otworów i miejsc składowania odpadów", "informację o dacie i wykonawcy ostatniego zabiegu"],
+    basis: [{ law: "zakazne", article: "22", unit: "ust. 1", claim: "właściciel, posiadacz lub zarządzający nieruchomością ma obowiązek utrzymywać ją w należytym stanie higieniczno-sanitarnym, w szczególności zwalczać gryzonie, insekty i szkodniki", about: ["deratyz", "dezynsek", "szczur", "insekt", "zabieg"] }],
+    search: "deratyzacja dezynsekcja piwnice czystość",
+    outside: { name: "Powiatowa Stacja Sanitarno-Epidemiologiczna", when: "gdy szkodniki zagrażają zdrowiu, a spółdzielnia nie reaguje" },
+  },
+  {
+    key: "consent",
+    label: "Zgoda na montaż lub przeróbkę",
+    category: "membership",
+    addressee: "board",
+    strong: ["klimatyz", "montaz", "przerobk", "przebudow", "zabudow", "markiz", "anten", "fotowolt"],
+    words: ["zgod", "pozwoleni", "siatk"],
+    demands: ["wydanie zgody na opisane prace", "w razie odmowy wskazanie przepisu regulaminu i przyczyn technicznych odmowy", "podanie warunków, po których spełnieniu zgoda będzie możliwa"],
+    basis: [],
+    search: "zgoda Spółdzielni montaż przeróbki urządzeń klimatyzator balkon",
+  },
+  {
+    key: "ownership",
+    label: "Przekształcenie lub wykup lokalu",
+    category: "membership",
+    addressee: "board",
+    strong: ["przeksztalc", "odrebn", "wykup", "przeniesieni", "ksieg"],
+    words: ["wlasnosc", "notari", "lokatorsk", "wlasnosciow"],
+    demands: ["zawarcie umowy przeniesienia własności lokalu", "podanie na piśmie kwot do spłaty wraz z wyliczeniem", "wskazanie terminu podpisania aktu notarialnego"],
+    basis: [
+      { law: "usm", article: "17¹⁴", unit: "ust. 1", claim: "przy spółdzielczym własnościowym prawie do lokalu spółdzielnia ma obowiązek na pisemne żądanie zawrzeć umowę przeniesienia własności po dokonaniu wskazanych spłat", optional: true },
+      { law: "usm", article: "12", unit: "ust. 1", claim: "przy spółdzielczym lokatorskim prawie do lokalu spółdzielnia ma obowiązek na pisemne żądanie członka zawrzeć umowę przeniesienia własności po dokonaniu wskazanych spłat", optional: true },
+    ],
+    search: "przeniesienie własności lokalu odrębna własność wniosek",
   },
   {
     key: "other",
     label: "Inna sprawa",
     category: "other",
     addressee: "board",
+    strong: [],
     words: [],
     demands: ["[napisz, czego żądasz]"],
     basis: [],
@@ -213,16 +293,27 @@ export const TOPICS: Topic[] = [
 
 export const topicByKey = (key?: string) => TOPICS.find((t) => t.key === key);
 
-/** The topic whose words appear most often in the text; "other" when none does. */
-export function guessTopic(text: string): Topic {
-  const t = ` ${fold(text)} `;
+const flat = (s: string) => ` ${fold(s).replace(/[^a-z0-9]+/g, " ")} `;
+const has = (text: string, word: string) => text.includes(` ${word}`);
+
+/** The topic the words point to; the title says more than the description. "other" when nothing does. */
+export function guessTopic(title: string, description = ""): Topic {
+  const [head, rest] = [flat(title), flat(description)];
   let best = topicByKey("other")!;
   let top = 0;
   for (const x of TOPICS) {
-    const n = x.words.filter((w) => t.includes(w)).length;
+    const n = [...x.strong.map((w) => [w, 3] as const), ...x.words.map((w) => [w, 1] as const)].reduce((sum, [w, k]) => sum + (has(head, w) ? 2 * k : has(rest, w) ? k : 0), 0);
     if (n > top) [best, top] = [x, n];
   }
   return best;
+}
+
+const DANGER = ["iskrz", "zwarci", "porazen", "przepal", "zwegl", "czad", "zerwan", "urwan", "zwisa", "odpada", "grozi", "zagraz", "niebezpiecz", "zawal", "pozar"];
+
+/** A danger to people or property: by the topic, or by the words. */
+export function guessUrgent(topic: Topic, title: string, description = ""): boolean {
+  const t = flat(`${title} ${description}`);
+  return !!topic.urgent || DANGER.some((w) => has(t, w));
 }
 
 export interface Support {
@@ -231,6 +322,7 @@ export interface Support {
   claim: string;
   /** The provision itself, from the database. */
   text: string;
+  optional?: boolean;
 }
 
 export function provisionCite(p: Provision): string {
@@ -249,8 +341,37 @@ export function topicBasis(topic: Topic, rules: RulesDoc[]): { support: Support[
   const missing = new Set<LawKey>();
   for (const p of topic.basis) {
     const text = provisionText(p, rules);
-    if (text) support.push({ cite: provisionCite(p), claim: p.claim, text });
+    if (text) support.push({ cite: provisionCite(p), claim: p.claim, text, ...(p.optional ? { optional: true } : {}) });
     else missing.add(p.law);
   }
   return { support, missing: [...missing] };
+}
+
+/** Paragraphs of the cooperative's own rules about this very problem: its words first, then the topic's. */
+export function ownRules(rules: RulesDoc[], topic: Topic, text: string, limit = 6): Support[] {
+  const docs = rules.filter((r) => r.kind !== "law");
+  const score = new Map<string, { s: Support; n: number }>();
+  const add = (query: string, k: number) => {
+    for (const h of searchRules(docs, query, 40)) {
+      if (!/^(§|art)/i.test(h.ref)) continue;
+      const cite = `${h.docTitle} ${h.ref}`;
+      const x = score.get(cite) ?? { s: { cite, claim: "", text: h.text }, n: 0 };
+      x.n += h.score * k;
+      score.set(cite, x);
+    }
+  };
+  add(text, 1);
+  add(topic.search, 0.6);
+  return [...score.values()].sort((a, b) => b.n - a.n).slice(0, limit).map((x) => x.s);
+}
+
+/** Rules that speak to one point of a letter: provisions of the topic, then the cooperative's own. */
+export function pointSupport(rules: RulesDoc[], topic: Topic, point: string): Support[] {
+  const t = flat(point);
+  const law = topic.basis.filter((p) => p.about?.some((w) => has(t, w))).flatMap((p) => {
+    const text = provisionText(p, rules);
+    return text ? [{ cite: provisionCite(p), claim: p.claim, text }] : [];
+  });
+  const own = searchRules(rules.filter((r) => r.kind !== "law"), point, 6).filter((h) => /^(§|art)/i.test(h.ref)).slice(0, 2);
+  return [...law, ...own.map((h) => ({ cite: `${h.docTitle} ${h.ref}`, claim: "", text: h.text }))];
 }

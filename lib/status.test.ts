@@ -44,7 +44,7 @@ describe("incomplete replies", () => {
     expect(caseRank(c, st)).toBe(2);
     const text = caseText(c, "2026-11-14");
     expect(text).toContain("niepełna: załatwia 0 z 3 punktów");
-    expect(text).toContain("bez odpowiedzi: Punkt 2; Punkt 3");
+    expect(text).toContain("niezałatwione: Punkt 2; Punkt 3");
     expect(reply.analysis?.points).toHaveLength(3);
   });
 

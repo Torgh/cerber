@@ -1,11 +1,13 @@
 "use client";
 import { Fragment, useState } from "react";
 import { daysBetween, formatDate, plDays } from "@/lib/dates";
+import { missingData } from "@/lib/complete";
 import { ladder } from "@/lib/escalation";
+import { excuseByKey } from "@/lib/excuses";
 import { eventDates, personText } from "@/lib/format";
 import type { LetterVariant } from "@/lib/letters";
 import { nextStep, type StepAction } from "@/lib/nextStep";
-import { caseStatus, deadlineState, formalIssues, isIncomplete, promiseMoves, type CaseStatus, type DeadlineState } from "@/lib/status";
+import { caseStatus, deadlineState, formalIssues, isIncomplete, pointLabel, promiseMoves, unproven, type CaseStatus, type DeadlineState } from "@/lib/status";
 import {
   ADDRESSEE_LABEL,
   BASIS_LABEL,
@@ -25,6 +27,7 @@ import {
 import { action, fileUrl } from "./api";
 import type { AppState } from "./App";
 import { CaseLink } from "./CaseLink";
+import { CompleteForm } from "./CompleteForm";
 import { countdownOf, deadlineStart } from "./countdown";
 import { CaseForm, DeadlineForm, EventForm, LinkForm } from "./forms";
 import { Compose, DraftItem } from "./letters";
@@ -34,6 +37,7 @@ import { StepCard, useCopy } from "./StepCard";
 
 type Dialog =
   | { kind: "case" }
+  | { kind: "complete" }
   | { kind: "event"; event?: CaseEvent; initialKind?: EventKind; draft?: Draft; files?: File[] }
   | { kind: "deadline"; deadline?: Deadline }
   | { kind: "link"; event?: CaseEvent }
@@ -141,6 +145,7 @@ function AnalysisBox({ e }: { e: CaseEvent }) {
               </span>
               <span>
                 {p.point}
+                {p.gap && <span className="muted"> ({pointLabel(p)})</span>}
                 {p.note && <span className="muted"> – {p.note}</span>}
                 {p.basis && <span className="muted"> ({p.basis})</span>}
               </span>
@@ -175,6 +180,7 @@ function AnalysisBox({ e }: { e: CaseEvent }) {
           )}
         </div>
       )}
+      {!!a.excuses?.length && <div style={{ marginTop: 6 }}>Argumenty spółdzielni: {a.excuses.map((k) => excuseByKey(k).label).join(", ")}</div>}
       {a.nextStep && (
         <div style={{ marginTop: 6 }}>
           <strong>Następny krok:</strong> {a.nextStep}
@@ -225,6 +231,9 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
     await action("deleteEvent", { caseId: c.id, eventId: e.id });
     await reload();
   };
+
+  const bare = new Set(unproven(c).map((e) => e.id));
+  const missing = c.stage === "closed" ? 0 : missingData(c).count;
 
   // Timeline, newest first: events, open deadlines on their day, today.
   type Item = { date: string; order: number; key: string; node: React.ReactNode };
@@ -320,6 +329,17 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
                 Termin odpowiedzi do {formatDate(d.due)} · {d.source ?? BASIS_LABEL[d.basis]}
               </div>
             ))}
+            {bare.has(e.id) && (
+              <div className="sub tone-soon">
+                Brak potwierdzenia złożenia.{" "}
+                <button className="btn link" onClick={() => setDialog({ kind: "event", event: e })}>
+                  Dołącz
+                </button>{" · "}
+                <button className="btn link" onClick={() => void action("updateEvent", { caseId: c.id, eventId: e.id, patch: { proof: true } }).then(reload)}>
+                  Mam je poza Cerberem
+                </button>
+              </div>
+            )}
             {metChips.length > 0 && <div style={{ marginTop: 8, display: "flex", gap: 6, flexWrap: "wrap" }}>{metChips}</div>}
             {e.draftId && c.drafts.some((d) => d.id === e.draftId) && (
               <div className="sub">
@@ -486,6 +506,20 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
 
         <aside className="side">
           {step && <StepCard step={step} copied={copied} onRun={runStep} className="step-side" />}
+
+          {missing > 0 && (
+            <div className="panel">
+              <h2 className="label" style={{ margin: 0 }}>
+                Brakuje danych
+              </h2>
+              <p className="muted" style={{ margin: "6px 0 10px", fontSize: 13 }}>
+                Temat, adresaci lub rozstrzygnięcie nie są zapisane, więc Cerber gorzej dobiera pisma i przepisy. Ma gotowe propozycje.
+              </p>
+              <button className="btn small" onClick={() => setDialog({ kind: "complete" })}>
+                Uzupełnij ({missing})
+              </button>
+            </div>
+          )}
 
           <div className="panel">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -666,6 +700,7 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
       </div>
 
       {dialog?.kind === "case" && <CaseForm c={c} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
+      {dialog?.kind === "complete" && <CompleteForm c={c} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
       {dialog?.kind === "event" && (
         <EventForm
           c={c}
@@ -686,6 +721,7 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
           c={c}
           today={today}
           initial={dialog.variant}
+          reload={reload}
           onClose={() => setDialog(null)}
           onSaved={async (id) => {
             await closeAndReload();
