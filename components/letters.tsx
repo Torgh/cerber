@@ -2,11 +2,13 @@
 import { useMemo, useState } from "react";
 import { checkCitations, CITATION_LABEL } from "@/lib/citations";
 import { formatDate, plural, today as todayIso } from "@/lib/dates";
+import { excuseByKey, excuseCaution, excusesIn } from "@/lib/excuses";
+import { bestSender, filingRule, lastReply, memberNeeded } from "@/lib/filing";
 import { LAWS } from "@/lib/laws";
-import { askClaude, firstLetter, lastReply, letterBody, replyLetter, suggestedVariants, VARIANT_LABEL, type LetterVariant } from "@/lib/letters";
+import { askClaude, caseSupport, DAYS_VARIANTS, firstLetter, jointCases, JOINT_VARIANTS, letterBody, replyLetter, suggestedVariants, VARIANT_LABEL, type LetterVariant } from "@/lib/letters";
 import { presend } from "@/lib/presend";
-import { searchRules } from "@/lib/rules";
-import { guessTopic, topicBasis, topicByKey, TOPICS, type Support } from "@/lib/topics";
+import { pointLabel } from "@/lib/status";
+import { guessTopic, guessUrgent, ownRules, pointSupport, topicBasis, topicByKey, TOPICS, type Support } from "@/lib/topics";
 import {
   ADDRESSEE_LABEL,
   ADDRESSEES,
@@ -21,6 +23,7 @@ import {
   type Db,
   type Draft,
   type EventKind,
+  type ExcuseKey,
   type Person,
   type RulesDoc,
 } from "@/lib/types";
@@ -92,6 +95,25 @@ export function Citations({ body, rules }: { body: string; rules: RulesDoc[] }) 
   );
 }
 
+function RuleOption({ rule, checked, onChange }: { rule: Support; checked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <div className="basis">
+      <label className="radio">
+        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+        <span>
+          {rule.cite}
+          {rule.claim && <span className="muted">: {rule.claim}</span>}
+          {rule.optional && <span className="muted"> (zaznacz, jeśli dotyczy)</span>}
+        </span>
+      </label>
+      <details>
+        <summary className="muted">treść</summary>
+        <div className="section-text">{rule.text}</div>
+      </details>
+    </div>
+  );
+}
+
 interface RulePick extends Support {
   own?: boolean;
 }
@@ -115,25 +137,18 @@ export function NewCase({ db, reload, onClose, onSaved }: { db: Db; reload: () =
   const [downloading, setDownloading] = useState(false);
   const { busy, error, run } = useSubmit();
 
-  const guess = useMemo(() => guessTopic(`${title} ${facts}`), [title, facts]);
+  const guess = useMemo(() => guessTopic(title, facts), [title, facts]);
   const topic = topicByKey(topicKey) ?? guess;
   const cat = category || topic.category;
   const to = addressee || topic.addressee;
-  const isUrgent = urgent ?? !!topic.urgent;
+  const isUrgent = urgent ?? guessUrgent(topic, title, facts);
   const { support, missing } = useMemo(() => topicBasis(topic, db.rules), [topic, db.rules]);
   const own = useMemo<RulePick[]>(
-    () =>
-      searchRules(
-        db.rules.filter((r) => r.kind !== "law"),
-        topic.search || title,
-        6,
-      )
-        .filter((h) => /^(§|art)/i.test(h.ref))
-        .map((h) => ({ cite: `${h.docTitle} ${h.ref}`, claim: "", text: h.text, own: true })),
-    [db.rules, topic, title],
+    () => ownRules(db.rules, topic, `${title} ${facts}`).map((x) => ({ ...x, own: true })),
+    [db.rules, topic, title, facts],
   );
   const options: RulePick[] = [...support, ...own];
-  const isPicked = (s: RulePick) => picked[s.cite] ?? !s.own; // the cooperative's own rules only after a look
+  const isPicked = (s: RulePick) => picked[s.cite] ?? !(s.own || s.optional); // the cooperative's own rules only after a look
   const add = (more: File[]) => setFiles((f) => [...f, ...more]);
 
   const base = { title: title.trim(), category: cat, description: facts, urgent: isUrgent, topic: topic.key };
@@ -274,20 +289,9 @@ export function NewCase({ db, reload, onClose, onSaved }: { db: Db; reload: () =
           <fieldset>
             <legend>Podstawa</legend>
             {options.map((s) => (
-              <div key={s.cite} className="basis">
-                <label className="radio">
-                  <input type="checkbox" checked={isPicked(s)} onChange={(e) => setPicked((p) => ({ ...p, [s.cite]: e.target.checked }))} />
-                  <span>
-                    {s.cite}
-                    {s.claim && <span className="muted">: {s.claim}</span>}
-                  </span>
-                </label>
-                <details>
-                  <summary className="muted">treść</summary>
-                  <div className="section-text">{s.text}</div>
-                </details>
-              </div>
+              <RuleOption key={s.cite} rule={s} checked={isPicked(s)} onChange={(on) => setPicked((p) => ({ ...p, [s.cite]: on }))} />
             ))}
+            {to !== "external" && filingRule(db, cat)?.template && <div className="muted">Pismo powstanie na wzorze spółdzielni ({filingRule(db, cat)!.source}). Zaznaczone przepisy do niego nie trafią.</div>}
             {!options.length && !missing.length && <div className="muted">Brak przepisów dla tego tematu. Podstawę dopiszesz w treści pisma.</div>}
             {missing.length > 0 && (
               <div className="muted">
@@ -349,35 +353,78 @@ export function NewCase({ db, reload, onClose, onSaved }: { db: Db; reload: () =
   );
 }
 
+/** Variants without a choice of provisions. */
+const PLAIN: LetterVariant[] = ["inquiry", "form", "outside"];
+
 /** A letter in an open case, put together from its timeline and the analysis of the last reply. */
-export function Compose({ db, c, today, initial, onClose, onSaved }: { db: Db; c: Case; today: string; initial?: LetterVariant; onClose: () => void; onSaved: (draftId: string) => void }) {
+export function Compose({ db, c, today, initial, reload, onClose, onSaved }: { db: Db; c: Case; today: string; initial?: LetterVariant; reload: () => Promise<void>; onClose: () => void; onSaved: (draftId: string) => void }) {
   const suggested = suggestedVariants(c, today);
   const [variant, setVariant] = useState<LetterVariant>(initial ?? suggested[0] ?? "reminder");
   const reply = lastReply(c);
   const points = reply?.analysis?.points ?? [];
   const [chosen, setChosen] = useState<number[]>(() => points.flatMap((p, i) => (p.answered === "yes" ? [] : [i])));
-  const lastSender = c.events.findLast((e) => OUTGOING_KINDS.includes(e.kind) && e.senderId)?.senderId;
-  const [senderId, setSenderId] = useState(lastSender ?? db.people.find((p) => p.role === "member")?.id ?? "");
+  const [senderId, setSenderId] = useState(bestSender(db, c) ?? db.people.find((p) => p.role === "member")?.id ?? "");
   const [days, setDays] = useState("");
   const [authority, setAuthority] = useState(topicByKey(c.topic)?.outside?.name ?? "");
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
+  const [pointBasis, setPointBasis] = useState<Record<number, string[]>>({});
+  const found = useMemo(() => excusesIn(reply), [reply]);
+  const [excuses, setExcuses] = useState<ExcuseKey[]>(() => found.filter((x) => x.saved).map((x) => x.key));
+  const [also, setAlso] = useState<number[]>([]);
   const [own, setOwn] = useState<string | null>(null);
   const { copied, copy } = useCopy();
   const { busy, error, run } = useSubmit();
-  const usable = (Object.keys(VARIANT_LABEL) as LetterVariant[]).filter((v) => v !== "missing" || reply);
-  const letter = replyLetter(db, c, today, { variant, senderId: senderId || undefined, points: chosen, days: Number(days) > 0 ? Number(days) : undefined, authority });
+
+  const guess = useMemo(() => guessTopic(c.title, c.description), [c.title, c.description]);
+  const topic = topicByKey(c.topic) ?? guess;
+  const options = useMemo<RulePick[]>(
+    () => [...topicBasis(topic, db.rules).support, ...ownRules(db.rules, topic, `${c.title} ${c.description ?? ""}`, 4).map((x) => ({ ...x, own: true }))],
+    [topic, db.rules, c.title, c.description],
+  );
+  // Nothing is ticked for a topic that is only a guess.
+  const isPicked = (s: RulePick) => picked[s.cite] ?? (!!c.topic && !s.own && !s.optional);
+  const perPoint = useMemo(() => (reply?.analysis?.points ?? []).map((p) => pointSupport(db.rules, topic, p.point)), [reply, db.rules, topic]);
+
+  const joint = useMemo(() => jointCases(db, c), [db, c]);
+  const canJoin = JOINT_VARIANTS.includes(variant) && joint.length > 0;
+  const others = canJoin ? joint.filter((x) => also.includes(x.id)) : [];
+  const usable = (Object.keys(VARIANT_LABEL) as LetterVariant[]).filter((v) => (v !== "missing" || reply) && (v !== "form" || filingRule(db, c.category)?.template));
+  const letter = replyLetter(db, c, today, {
+    variant,
+    senderId: senderId || undefined,
+    points: chosen,
+    pointBasis,
+    support: [...options.filter(isPicked), ...others.flatMap((x) => caseSupport(db, x))],
+    excuses,
+    days: Number(days) > 0 ? Number(days) : undefined,
+    authority,
+    also: others,
+  });
   const body = own ?? letter.body;
-  const usesPoints = variant !== "reminder" && variant !== "outside" && points.length > 0;
+  const usesPoints = !["reminder", "outside", "inquiry"].includes(variant) && points.length > 0;
+  const answersBack = ["missing", "board", "council", "assembly"].includes(variant);
   const command = askClaude(c, variant);
+  const member = memberNeeded(db, c);
+  const waiting = c.drafts.filter((d) => !d.sentAt);
+  const findings = [...(reply?.analysis?.issues ?? []).map((x) => `${x.text}${x.source ? ` (${x.source})` : ""}`), ...(reply?.analysis?.nextStep ? [`Następny krok: ${reply.analysis.nextStep}`] : [])];
+  const cautions = found.flatMap((x) => excuseCaution(x.key, db, c) ?? []);
   const save = () =>
     run(async () => {
       const { title, body: _generated, ...meta } = letter;
       onSaved((await action<Draft>("addDraft", { caseId: c.id, title, body, meta })).id);
     });
+  const confirmTopic = () =>
+    run(async () => {
+      await action("updateCase", { caseId: c.id, patch: { topic: guess.key } });
+      await reload();
+    });
+  const toggle = <T,>(list: T[], x: T, on: boolean) => (on ? [...list, x] : list.filter((y) => y !== x));
   // Options rebuild the letter; typed changes are kept until the user drops them.
   const locked = own !== null;
   return (
     <Modal title="Przygotuj pismo" onClose={onClose}>
       {!suggested.length && <div className="muted">Na odpowiedź na ostatnie pismo jest jeszcze czas, więc Cerber nic teraz nie proponuje.</div>}
+      {waiting.length > 0 && <div className="muted">W tej sprawie czeka już niewysłany projekt: {waiting.map((d) => `„${d.title}”`).join(", ")}.</div>}
       <fieldset disabled={locked}>
         <legend>Rodzaj</legend>
         {usable.map((v) => (
@@ -388,15 +435,82 @@ export function Compose({ db, c, today, initial, onClose, onSaved }: { db: Db; c
           </label>
         ))}
       </fieldset>
+      {(findings.length > 0 || cautions.length > 0) && (
+        <details className="more" open>
+          <summary>Z analizy ostatniej odpowiedzi (tylko dla Ciebie)</summary>
+          <ul className="more-body">
+            {[...cautions, ...findings].map((x, i) => (
+              <li key={i}>{x}</li>
+            ))}
+          </ul>
+        </details>
+      )}
       {usesPoints && (
         <fieldset disabled={locked}>
           <legend>Punkty do poruszenia</legend>
           {points.map((p, i) => (
-            <label key={i} className="radio">
-              <input type="checkbox" checked={chosen.includes(i)} onChange={(e) => setChosen((x) => (e.target.checked ? [...x, i].sort((a, b) => a - b) : x.filter((y) => y !== i)))} />
-              <span>
-                {p.point} <span className="muted">({p.answered === "yes" ? "załatwione" : p.answered === "partly" ? "częściowo" : "bez odpowiedzi"})</span>
-              </span>
+            <div key={i}>
+              <label className="radio">
+                <input type="checkbox" checked={chosen.includes(i)} onChange={(e) => setChosen((x) => toggle(x, i, e.target.checked).sort((a, b) => a - b))} />
+                <span>
+                  {p.point} <span className="muted">({pointLabel(p)})</span>
+                </span>
+              </label>
+              {chosen.includes(i) && variant !== "form" && perPoint[i].length > 0 && (
+                <details className="more sub-options">
+                  <summary>
+                    Przepisy do tego punktu{pointBasis[i]?.length ? `: ${pointBasis[i].length}` : ""}
+                  </summary>
+                  {perPoint[i].map((s) => (
+                    <RuleOption key={s.cite} rule={s} checked={!!pointBasis[i]?.includes(s.cite)} onChange={(on) => setPointBasis((x) => ({ ...x, [i]: toggle(x[i] ?? [], s.cite, on) }))} />
+                  ))}
+                </details>
+              )}
+            </div>
+          ))}
+        </fieldset>
+      )}
+      {answersBack && found.length > 0 && (
+        <fieldset disabled={locked}>
+          <legend>Argumenty spółdzielni, na które odpowiem</legend>
+          {found.map(({ key, saved }) => {
+            const x = excuseByKey(key);
+            return (
+              <label key={key} className="radio">
+                <input type="checkbox" checked={excuses.includes(key)} onChange={(e) => setExcuses((l) => toggle(l, key, e.target.checked))} />
+                <span>
+                  {x.label}
+                  {!saved && <span className="muted"> (rozpoznane, sprawdź)</span>}
+                  <span className="muted">: {x.text}</span>
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+      )}
+      {!PLAIN.includes(variant) && (
+        <fieldset disabled={locked}>
+          <legend>Podstawa prawna</legend>
+          {!c.topic && (
+            <div className="muted">
+              Temat sprawy nie jest zapisany. Prawdopodobny: {guess.label}.{" "}
+              <button type="button" className="btn small" disabled={busy} onClick={confirmTopic}>
+                Potwierdź temat
+              </button>
+            </div>
+          )}
+          {options.map((s) => (
+            <RuleOption key={s.cite} rule={s} checked={isPicked(s)} onChange={(on) => setPicked((x) => ({ ...x, [s.cite]: on }))} />
+          ))}
+          {!options.length && <div className="muted">Brak przepisów dla tego tematu w bazie. Ustawy pobierzesz w Regulaminach.</div>}
+        </fieldset>
+      )}
+      {canJoin && (
+        <fieldset disabled={locked}>
+          <legend>Ujmij w tym samym piśmie</legend>
+          {joint.map((x) => (
+            <label key={x.id} className="radio">
+              <input type="checkbox" checked={also.includes(x.id)} onChange={(e) => setAlso((l) => toggle(l, x.id, e.target.checked))} />#{x.id} {x.title}
             </label>
           ))}
         </fieldset>
@@ -408,13 +522,21 @@ export function Compose({ db, c, today, initial, onClose, onSaved }: { db: Db; c
             <span>Nazwa organu</span>
             <input type="text" value={authority} disabled={locked} onChange={(e) => setAuthority(e.target.value)} />
           </label>
-        ) : (
-          <label className="field">
-            <span>Mój termin na odpowiedź, w dniach (opcjonalnie)</span>
-            <input type="number" min={1} value={days} disabled={locked} onChange={(e) => setDays(e.target.value)} />
-          </label>
-        )}
+        ) : DAYS_VARIANTS.includes(variant) ? (
+          <div className="field-like">
+            <span id="reply-days">Mój termin na odpowiedź, w dniach (opcjonalnie)</span>
+            <div className="toolbar">
+              <input aria-labelledby="reply-days" type="number" min={1} style={{ width: 90 }} value={days} disabled={locked} onChange={(e) => setDays(e.target.value)} />
+              {[7, 14, 30].map((n) => (
+                <button key={n} type="button" className="btn small" disabled={locked} onClick={() => setDays(String(n))}>
+                  {n}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </div>
+      {member && variant !== "outside" && db.people.find((p) => p.id === senderId)?.role !== "member" && <div className="tone-soon">Takie pismo powinien złożyć członek ({member}). Wybierz go jako nadawcę.</div>}
       <label className="field">
         <span>Treść</span>
         <textarea className="letter" rows={16} value={body} onChange={(e) => setOwn(e.target.value)} />
@@ -451,9 +573,10 @@ function DraftEditor({ db, c, d, today, onClose, onSaved }: { db: Db; c: Case; d
   const [addressee, setAddressee] = useState<Addressee>(d.addressee ?? "board");
   const [authority, setAuthority] = useState(d.authority ?? "");
   const [senderId, setSenderId] = useState(d.senderId ?? "");
+  const [days, setDays] = useState(d.replyDays ? String(d.replyDays) : "");
   const { busy, error, run } = useSubmit();
-  const patch = { title, body, kind, addressee, authority: addressee === "external" ? authority : "", senderId };
-  const checks = presend(db, c, { ...d, ...patch, editedAt: today }, today).filter((x) => x.level !== "ok");
+  const patch = { title, body, kind, addressee, authority: addressee === "external" ? authority : "", senderId, replyDays: Number(days) > 0 ? Number(days) : 0 };
+  const checks = presend(db, c, { ...d, ...patch, replyDays: patch.replyDays || undefined, editedAt: today }, today).filter((x) => x.level !== "ok");
   return (
     <Modal title="Edytuj pismo" onClose={onClose}>
       <label className="field">
@@ -480,6 +603,10 @@ function DraftEditor({ db, c, d, today, onClose, onSaved }: { db: Db; c: Case; d
           <input type="text" value={authority} onChange={(e) => setAuthority(e.target.value)} />
         </label>
       )}
+      <label className="field">
+        <span>Termin podany w piśmie, w dniach (po wysłaniu Cerber będzie go pilnował)</span>
+        <input type="number" min={1} style={{ width: 90 }} value={days} onChange={(e) => setDays(e.target.value)} />
+      </label>
       <label className="field">
         <span>Treść</span>
         <textarea className="letter" rows={18} value={body} onChange={(e) => setBody(e.target.value)} />
@@ -547,6 +674,7 @@ export function DraftItem({
           </span>
         </summary>
         <pre>{body}</pre>
+        {!!d.also?.length && <div className="muted">Dotyczy też spraw: {d.also.map((id) => `#${id}`).join(", ")}. Po wysłaniu pismo trafi także tam.</div>}
         {!!d.files?.length && (
           <div className="files">
             {d.files.map((f) => (
@@ -590,8 +718,14 @@ export function DraftItem({
               </button>
             </>
           )}
-          <a className="btn small" href={url} target="_blank" rel="noreferrer" title="Strona do druku; w oknie drukowania można zapisać PDF">
-            Drukuj / PDF
+          <a className="btn small" href={url} target="_blank" rel="noreferrer" title="Samo pismo, strona do druku">
+            Drukuj
+          </a>
+          <a className="btn small" href={`${url}?format=pdf`} title="Pismo i załączniki w jednym pliku; przy skardze także wcześniejsza korespondencja i zestawienie przebiegu sprawy">
+            PDF z załącznikami
+          </a>
+          <a className="btn small" href={`${url}?format=eml`} title="Gotowy e-mail z tym plikiem, do otwarcia w programie pocztowym. Cerber niczego nie wysyła.">
+            E-mail
           </a>
           <a className="btn small" href={`${url}?format=docx`}>
             DOCX

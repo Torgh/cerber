@@ -1317,6 +1317,21 @@ textarea.letter {
   flex: 1 1 160px;
 }
 
+.count-editor .template {
+  flex-basis: 100%;
+}
+
+.sub-options {
+  margin-left: 24px;
+  font-size: 13px;
+}
+
+ul.more-body {
+  margin: 0;
+  padding-left: 20px;
+  gap: 6px;
+}
+
 /* the way through the organs of the cooperative */
 .ladder {
   list-style: none;

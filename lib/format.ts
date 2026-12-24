@@ -1,7 +1,9 @@
 /** Cases as Markdown text, for the MCP server. */
 import { daysBetween, formatDate, plDays } from "./dates";
+import { missingData } from "./complete";
 import { ladder } from "./escalation";
-import { answeredShare, caseStatus, deadlineState, FLAG_LABEL, formalIssues, promiseMoves, type DeadlineState } from "./status";
+import { excuseByKey, excusesIn } from "./excuses";
+import { answeredShare, caseStatus, deadlineState, FLAG_LABEL, formalIssues, pointLabel, promiseMoves, unproven, type DeadlineState } from "./status";
 import {
   ADDRESSEE_LABEL,
   BASIS_LABEL,
@@ -29,7 +31,7 @@ export function deadlineText(s: DeadlineState): string {
       ? daysBetween(d.due, d.doneAt!) > 0
         ? `spełniony ${formatDate(d.doneAt!)} – ${plDays(daysBetween(d.due, d.doneAt!))} PO TERMINIE${s.datedInTime ? ` (doręczenie; pismo datowane ${formatDate(s.datedInTime)}, w terminie)` : ""}`
         : s.incomplete
-          ? `½ odpowiedź ${formatDate(d.doneAt!)} w terminie, ale NIEPEŁNA (większość punktów bez odpowiedzi)`
+          ? `½ odpowiedź ${formatDate(d.doneAt!)} w terminie, ale NIEPEŁNA (większość punktów niezałatwiona)`
           : `✓ spełniony ${formatDate(d.doneAt!)}`
       : s.state === "dropped"
         ? "– nieaktualny"
@@ -99,7 +101,7 @@ export function caseText(c: Case, today: string, db?: Db): string {
     for (const f of e.files) lines.push(`  📎 ${f.name} [file ${f.id}]${f.pages ? `, ${f.pages} str.` : ""}`);
     if (e.analysis) {
       lines.push(`  🤖 Analiza: ${e.analysis.summary}`);
-      for (const p of e.analysis.points ?? []) lines.push(`    - ${p.answered === "yes" ? "✓" : p.answered === "partly" ? "½" : "✗"} ${p.point}${p.note ? ` – ${p.note}` : ""}${p.basis ? ` [podstawa: ${p.basis}]` : ""}${p.reply ? `\n      do pisma: ${p.reply}` : ""}`);
+      for (const p of e.analysis.points ?? []) lines.push(`    - ${p.answered === "yes" ? "✓" : p.answered === "partly" ? "½" : "✗"} ${p.point}${p.gap ? ` (${pointLabel(p)})` : ""}${p.note ? ` – ${p.note}` : ""}${p.basis ? ` [podstawa: ${p.basis}]` : ""}${p.reply ? `\n      do pisma: ${p.reply}` : ""}`);
       if (e.analysis.decision) lines.push(`    - Rozstrzygnięcie: ${DECISION_LABEL[e.analysis.decision]}`);
       for (const i of e.analysis.issues ?? []) lines.push(`    - ⚠ ${i.text}${i.source ? ` (${i.source})` : ""}`);
       const f = e.analysis.formal;
@@ -111,6 +113,8 @@ export function caseText(c: Case, today: string, db?: Db): string {
         ].filter(Boolean);
         if (parts.length) lines.push(`    - Forma: ${parts.join(" · ")}`);
       }
+      const excuses = excusesIn(e);
+      if (excuses.length) lines.push(`    - Argumenty spółdzielni: ${excuses.map((x) => `${excuseByKey(x.key).label} [${x.key}]${x.saved ? "" : " (rozpoznane, niepotwierdzone)"}`).join("; ")}`);
       if (e.analysis.nextStep) lines.push(`    → ${e.analysis.nextStep}`);
     }
   }
@@ -127,8 +131,8 @@ export function caseText(c: Case, today: string, db?: Db): string {
     const sh = answeredShare(reply?.analysis)!;
     lines.push(
       "",
-      `⚑ Ostatnia odpowiedź (${reply!.date}) jest niepełna: załatwia ${sh.answered} z ${sh.total} punktów${sh.missing.length ? `, bez odpowiedzi: ${sh.missing.join("; ")}` : ""}. ` +
-        "Przygotuj odpowiedź na pominięte punkty (suggest_reply, potem save_draft) albo, jeśli użytkownik uzna sprawę za załatwioną, zamknięcie.",
+      `⚑ Ostatnia odpowiedź (${reply!.date}) jest niepełna: załatwia ${sh.answered} z ${sh.total} punktów${sh.missing.length ? `, niezałatwione: ${sh.missing.join("; ")}` : ""}. ` +
+        "Przygotuj odpowiedź na te punkty (suggest_reply, potem save_draft) albo, jeśli użytkownik uzna sprawę za załatwioną, zamknięcie.",
     );
   }
   if (st.flags.includes("stalled"))
@@ -136,6 +140,24 @@ export function caseText(c: Case, today: string, db?: Db): string {
   const formal = c.events.filter((e) => e.kind === "response" && formalIssues(e.analysis).length);
   if (formal.length)
     lines.push("", `⚑ Braki formalne odpowiedzi: ${formal.map((e) => `${e.date}${e.reference ? ` (${e.reference})` : ""}: ${formalIssues(e.analysis).join(", ")}`).join("; ")}.`);
+  if (c.stage !== "closed") {
+    const todo = missingData(c);
+    if (todo.count)
+      lines.push(
+        "",
+        `⚑ Brakuje danych (zapytaj użytkownika i zapisz complete_case): ${[
+          todo.topic && `temat (prawdopodobnie ${todo.topic})`,
+          todo.letters.length && `adresaci pism: ${todo.letters.map((x) => `${x.event.id}${x.guess ? ` (${x.guess}?)` : ""}`).join(", ")}`,
+          todo.reply?.signer && `podpis pod odpowiedzią ${todo.reply.event.id}`,
+          todo.reply?.decision && `rozstrzygnięcie w ${todo.reply.event.id}${todo.reply.decision.guess ? ` (${todo.reply.decision.guess}?)` : ""}`,
+          todo.reply?.points.length && `dlaczego punkty są otwarte w ${todo.reply.event.id}: ${todo.reply.points.map((p) => `${p.index}${p.guess ? ` (${p.guess}?)` : ""}`).join(", ")}`,
+        ]
+          .filter(Boolean)
+          .join("; ")}.`,
+      );
+    const bare = unproven(c);
+    if (bare.length) lines.push("", `⚑ Bez potwierdzenia złożenia lub doręczenia: ${bare.map((e) => `${e.title} (${e.date}) [event ${e.id}]`).join("; ")}. Dołącz je attach_document albo ustaw update_event proof=true.`);
+  }
   if (db && c.stage !== "closed" && c.events.length) {
     const l = ladder(db, c, today);
     lines.push("", `Droga sprawy: ${l.steps.map((s) => `${s.state === "done" ? "✓ " : s.state === "now" ? "▶ " : ""}${s.label}${s.state === "next" && s.text ? ` (${s.text})` : ""}`).join(" → ")}${l.outside ? `; poza spółdzielnią: ${l.outside.name}, ${l.outside.when}` : ""}`);

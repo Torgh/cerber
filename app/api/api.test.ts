@@ -203,7 +203,15 @@ describe("API", () => {
     const docx = await page("?format=docx");
     expect(docx.headers.get("Content-Disposition")).toContain("Nowy.docx");
     expect((await docx.arrayBuffer()).byteLength).toBeGreaterThan(1000);
+    const pdf = await page("?format=pdf");
+    expect(pdf.headers.get("Content-Type")).toBe("application/pdf");
+    expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+    const eml = await page("?format=eml");
+    expect(eml.headers.get("Content-Disposition")).toContain("Nowy.eml");
+    expect(await eml.text()).toContain("X-Unsent: 1");
     expect((await page("", "x")).status).toBe(400);
+    expect((await action(json({ op: "completeCase", args: { caseId: 1, input: { topic: "electric" } } }))).status).toBe(200);
+    expect((await getState()).db.cases[0].topic).toBe("electric");
 
     const added = await action(json({ op: "addDraft", args: { caseId: 1, title: "D", body: "x", meta: { kind: "letter", files: fake } } }));
     expect(((await added.json()) as { result: { files?: unknown } }).result.files).toBeUndefined();

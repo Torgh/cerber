@@ -4,6 +4,7 @@ import { deadlineFrom, formatDate, isValidDate, plCount } from "@/lib/dates";
 import { organOf, replyRule } from "@/lib/filing";
 import { answerable } from "@/lib/ops";
 import { presend } from "@/lib/presend";
+import { TOPICS } from "@/lib/topics";
 import { Checks } from "./Checks";
 import {
   ADDRESSEE_LABEL,
@@ -136,6 +137,7 @@ export function useSubmit() {
 export function CaseForm({ c, onClose, onSaved }: { c: Case; onClose: () => void; onSaved: (id: number) => void }) {
   const [title, setTitle] = useState(c.title);
   const [category, setCategory] = useState<Category>(c.category);
+  const [topic, setTopic] = useState(c.topic ?? "");
   const [description, setDescription] = useState(c.description ?? "");
   const [stage, setStage] = useState<Stage>(c.stage);
   const [outcome, setOutcome] = useState<Outcome | "">(c.outcome ?? "");
@@ -143,7 +145,7 @@ export function CaseForm({ c, onClose, onSaved }: { c: Case; onClose: () => void
   const { busy, error, run } = useSubmit();
   const save = () =>
     run(async () => {
-      await action("updateCase", { caseId: c.id, patch: { title, category, description, stage, urgent, outcome: stage === "closed" && outcome ? outcome : null } });
+      await action("updateCase", { caseId: c.id, patch: { title, category, topic, description, stage, urgent, outcome: stage === "closed" && outcome ? outcome : null } });
       onSaved(c.id);
     });
   return (
@@ -158,6 +160,17 @@ export function CaseForm({ c, onClose, onSaved }: { c: Case; onClose: () => void
           {CATEGORIES.map((k) => (
             <option key={k} value={k}>
               {CATEGORY_LABEL[k]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        <span>Temat (od niego zależą przepisy w pismach)</span>
+        <select value={topic} onChange={(e) => setTopic(e.target.value)}>
+          <option value="">nie wybrano</option>
+          {TOPICS.map((t) => (
+            <option key={t.key} value={t.key}>
+              {t.label}
             </option>
           ))}
         </select>
@@ -244,15 +257,15 @@ export function EventForm({
   const [dateApprox, setDateApprox] = useState(!!event?.dateApprox);
   const [senderId, setSenderId] = useState(event?.senderId ?? draft?.senderId ?? "");
   const [files, setFiles] = useState<File[]>(initialFiles);
-  const [chosenMode, setChosenMode] = useState<DeadlineMode>("rule");
+  const [chosenMode, setChosenMode] = useState<DeadlineMode>(draft?.replyDays ? "days" : "rule");
   const [addressee, setAddressee] = useState<Addressee | "">(event?.addressee ?? draft?.addressee ?? "");
   const [authority, setAuthority] = useState(event?.authority ?? draft?.authority ?? "");
   const [skipped, setSkipped] = useState<string[]>([]);
   const people = db.people;
-  const [days, setDays] = useState("");
+  const [days, setDays] = useState(draft?.replyDays ? String(draft.replyDays) : "");
   const [due, setDue] = useState("");
-  const [basis, setBasis] = useState<DeadlineBasis>("manual");
-  const [source, setSource] = useState("");
+  const [basis, setBasis] = useState<DeadlineBasis>(draft?.replyDays ? "letter" : "manual");
+  const [source, setSource] = useState(draft?.replyDays ? "termin wyznaczony w piśmie" : "");
   const [moreOpen] = useState(!!(letterDate || registeredDate || senderId || dateApprox));
   const { busy, error, run } = useSubmit();
   const addFiles = (more: File[]) => setFiles((f) => [...f, ...more]);

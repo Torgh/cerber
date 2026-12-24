@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { formatDate, plCount } from "@/lib/dates";
 import { LAWS } from "@/lib/laws";
+import { TEMPLATE_FIELDS } from "@/lib/template";
 import { ADDRESSEE_LABEL, CATEGORIES, CATEGORY_LABEL, type Category, type Coop, type Count, type Organ } from "@/lib/types";
 import { action, downloadLaw } from "./api";
 import type { AppState } from "./App";
@@ -165,13 +166,14 @@ function FilingRow({ app, category }: { app: AppState; category: Category }) {
   const [editing, setEditing] = useState(false);
   const [memberOnly, setMemberOnly] = useState(false);
   const [form, setForm] = useState("");
+  const [template, setTemplate] = useState("");
   const [source, setSource] = useState("");
   const { busy, error, run } = useSubmit();
   if (!editing)
     return (
       <tr>
         <td>{CATEGORY_LABEL[category]}</td>
-        <td>{r ? [r.memberOnly && "tylko członek", r.form].filter(Boolean).join(", ") : <span className="muted">bez wymogów</span>}</td>
+        <td>{r ? [r.memberOnly && "tylko członek", r.form, r.template && "treść wzoru zapisana"].filter(Boolean).join(", ") : <span className="muted">bez wymogów</span>}</td>
         <td className="muted">{r?.source}</td>
         <td>
           <button
@@ -179,6 +181,7 @@ function FilingRow({ app, category }: { app: AppState; category: Category }) {
             onClick={() => {
               setMemberOnly(!!r?.memberOnly);
               setForm(r?.form ?? "");
+              setTemplate(r?.template ?? "");
               setSource(r?.source ?? "");
               setEditing(true);
             }}
@@ -200,10 +203,10 @@ function FilingRow({ app, category }: { app: AppState; category: Category }) {
           <input type="text" aria-label="Podstawa" placeholder="podstawa, np. Regulamin § 4" value={source} onChange={(e) => setSource(e.target.value)} />
           <button
             className="btn small primary"
-            disabled={busy || ((memberOnly || !!form.trim()) && !source.trim())}
+            disabled={busy || ((memberOnly || !!form.trim() || !!template.trim()) && !source.trim())}
             onClick={() =>
               run(async () => {
-                await action("setFilingRule", { category, memberOnly, form, source });
+                await action("setFilingRule", { category, memberOnly, form, template, source });
                 setEditing(false);
                 await app.reload();
               })
@@ -214,6 +217,10 @@ function FilingRow({ app, category }: { app: AppState; category: Category }) {
           <button className="btn small" aria-label="Anuluj" onClick={() => setEditing(false)}>
             ✕
           </button>
+          <label className="field template">
+            <span>Treść wzoru (opcjonalnie). Przepisz ją z dokumentu, a w miejsca do wypełnienia wstaw: {Object.keys(TEMPLATE_FIELDS).map((x) => `{${x}}`).join(" ")}</span>
+            <textarea rows={8} value={template} onChange={(e) => setTemplate(e.target.value)} />
+          </label>
           {error && <div className="error">{error}</div>}
         </div>
       </td>
@@ -246,6 +253,8 @@ const COOP_FIELDS: [Exclude<keyof Coop, "demo">, string][] = [
   ["address", "Adres spółdzielni"],
   ["adminName", "Administracja osiedla (nazwa)"],
   ["adminAddress", "Adres administracji"],
+  ["email", "E-mail spółdzielni"],
+  ["adminEmail", "E-mail administracji"],
   ["city", "Miejscowość przy dacie"],
 ];
 

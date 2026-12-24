@@ -14,7 +14,7 @@ export interface LawEntry {
   articles?: string[];
 }
 
-export type LawKey = "usm" | "ps" | "pb" | "odpady" | "kc" | "prd";
+export type LawKey = "usm" | "ps" | "pb" | "odpady" | "kc" | "prd" | "czystosc" | "zakazne";
 
 export const LAWS: LawEntry[] = [
   {
@@ -50,6 +50,22 @@ export const LAWS: LawEntry[] = [
     articles: ["5", "61", "98", "99", "103", "111", "112", "115", "117", "118", "144", "222", "354", "355", "361", "363", "415", "416", "471", "476", "481"],
   },
   { key: "prd", act: "DU/1997/602", title: "Prawo o ruchu drogowym", cite: "ustawy Prawo o ruchu drogowym", alias: /praw\w*\s+o\s+ruchu\s+drogowym/i, articles: ["50a"] },
+  {
+    key: "czystosc",
+    act: "DU/1996/622",
+    title: "Ustawa o utrzymaniu czystości i porządku w gminach",
+    cite: "ustawy o utrzymaniu czystości i porządku w gminach",
+    alias: /ustaw\w*\s+(?:z dnia [\d\w ]+ r\. )?o\s+utrzymaniu\s+czystości/i,
+    articles: ["2", "5"],
+  },
+  {
+    key: "zakazne",
+    act: "DU/2008/1570",
+    title: "Ustawa o zapobieganiu oraz zwalczaniu zakażeń i chorób zakaźnych u ludzi",
+    cite: "ustawy o zapobieganiu oraz zwalczaniu zakażeń i chorób zakaźnych u ludzi",
+    alias: /ustaw\w*\s+(?:z dnia [\d\w ]+ r\. )?o\s+zapobieganiu\s+oraz\s+zwalczaniu\s+zakażeń/i,
+    articles: ["22"],
+  },
 ];
 
 export const lawByKey = (key: string) => LAWS.find((l) => l.key === key);

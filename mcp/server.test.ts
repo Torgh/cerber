@@ -181,6 +181,7 @@ describe("MCP server", () => {
     expect((await call("check_citations", { text: "art. 1 ustawy Prawo budowlane" })).text).toContain("✗ art. 1");
 
     await call("send_draft", { case_id: id, draft_id: draft, date: "2026-01-05", reply_deadline: { days: 14, basis: "manual" } });
+    expect((await call("get_case", { case_id: id })).text).toContain("Bez potwierdzenia złożenia");
     expect((await call("get_overview")).text).toMatch(/Pilne[\s\S]*Do przygotowania/);
     expect((await call("suggest_reply", { case_id: id })).text).toContain("PONAGLENIE");
 
@@ -193,6 +194,12 @@ describe("MCP server", () => {
     const analysis = await call("save_analysis", { case_id: id, event_id: ev, summary: "Odmowa", decision: "refused", formal: { signer: "board" }, points: [{ point: "Naprawa", answered: "no", reply: "Proszę o naprawę." }] });
     expect(analysis.text).toContain("Odwołanie do Rady Nadzorczej – 16 lut 2026");
     expect((await call("suggest_reply", { case_id: id })).text).toMatch(/kind=appeal, addressee=council[\s\S]*Proszę o naprawę\./);
+    const reply = await call("suggest_reply", { case_id: id, variant: "missing", excuses: ["no_money"], days: 14 });
+    expect(reply.text).toMatch(/days=14[\s\S]*Powołanie się na brak środków/);
+    const plain = await call("create_case", { title: "Winda stoi", category: "defect" });
+    const other = Number(/#(\d+)/.exec(plain.text)![1]);
+    expect((await call("get_case", { case_id: other })).text).toContain("temat (prawdopodobnie equipment)");
+    expect((await call("complete_case", { case_id: other, topic: "equipment" })).text).toContain("Dane są kompletne");
     expect((await call("update_event", { case_id: id, event_id: ev, date: "2026-02-03" })).text).toContain("17 lut 2026");
     expect((await call("get_case", { case_id: id })).text).toContain("Droga sprawy:");
     expect((await call("set_filing_rule", { category: "documents", member_only: true, source: "§ 4" })).text).toContain("tylko członek");

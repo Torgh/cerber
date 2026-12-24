@@ -5,23 +5,27 @@
  * (lib/presend.ts) points out. My notes and Claude's remarks for me never go into a letter.
  */
 import { deadlineFrom, formatDate, formatLong, plCount, plDays } from "./dates";
-import { replyRule } from "./filing";
-import { answeredShare, caseStatus, formalIssues, promiseMoves } from "./status";
-import { provisionCite, provisionText, topicByKey, type Support } from "./topics";
-import { OUTGOING_KINDS, type Addressee, type Case, type CaseEvent, type Category, type Db, type Draft, type EventKind, type Person } from "./types";
+import { excuseByKey, excuseSupport } from "./excuses";
+import { bestSender, filingRule, lastReply, nextRung, replyRule } from "./filing";
+import { answeredShare, askTask, caseStatus, formalIssues, promiseMoves } from "./status";
+import { fillTemplate } from "./template";
+import { provisionCite, provisionText, topicBasis, topicByKey, type Support } from "./topics";
+import { OUTGOING_KINDS, type Addressee, type AnalysisPoint, type Case, type CaseEvent, type Category, type Db, type Draft, type EventKind, type ExcuseKey, type Person } from "./types";
 
-export type LetterVariant = "reminder" | "missing" | "board" | "council" | "assembly" | "outside";
+export type LetterVariant = "reminder" | "missing" | "inquiry" | "form" | "board" | "council" | "assembly" | "outside";
 
 export const VARIANT_LABEL: Record<LetterVariant, string> = {
   reminder: "Ponaglenie, brak odpowiedzi",
-  missing: "Odpowiedź na pominięte punkty",
+  missing: "Odpowiedź na niezałatwione punkty",
+  inquiry: "Pytanie o stan sprawy",
+  form: "Wniosek na wzorze spółdzielni",
   board: "Wniosek o stanowisko Zarządu",
   council: "Odwołanie lub skarga do Rady Nadzorczej",
   assembly: "Odwołanie do Walnego Zgromadzenia",
   outside: "Zawiadomienie organu zewnętrznego",
 };
 
-export interface LetterDraft extends Pick<Draft, "title" | "body" | "kind" | "addressee" | "authority" | "senderId"> {
+export interface LetterDraft extends Pick<Draft, "title" | "body" | "kind" | "addressee" | "authority" | "senderId" | "replyDays" | "meets" | "also"> {
   body: string;
 }
 
@@ -58,7 +62,7 @@ interface Parts {
 function compose(db: LetterDb, p: Parts): string {
   const principal = p.sender?.role === "proxy" ? db.people.find((x) => x.id === p.sender!.proxyFor) : undefined;
   const lines = [p.sender?.name ?? "[imię i nazwisko]", p.sender?.address ?? "[adres i kontakt]", "", `${db.coop?.city ?? "[miejscowość]"}, {data}`, "", ...recipient(db, p.to, p.authority), "", p.heading.toUpperCase(), "", `Dotyczy: ${p.subject}`, "", "Szanowni Państwo,", ""];
-  if (principal) lines.push(`działam jako pełnomocnik: ${principal.name}, członek Spółdzielni.`, "");
+  if (principal) lines.push(`Działam na podstawie pełnomocnictwa. Członek Spółdzielni, którego reprezentuję: ${principal.name}.`, "");
   for (const x of p.paragraphs) lines.push(x, "");
   if (p.demands.length) lines.push("Wnoszę o:", ...p.demands.map((d, i) => `${i + 1}. ${d.replace(/[.;,\s]+$/, "")}${i === p.demands.length - 1 ? "." : ";"}`), "");
   if (p.support?.length) lines.push("Podstawa:", ...p.support.map((s) => `- ${s.cite}${s.claim ? `: ${s.claim}` : ""}`), "");
@@ -74,6 +78,21 @@ function deadlineSentence(db: LetterDb, category: Category, kind: EventKind, to:
   return [r ? `Proszę o odpowiedź na piśmie. Termin: ${plCount(r)} od złożenia pisma (${shortSource(r.source)}).` : "Proszę o odpowiedź na piśmie."];
 }
 
+/** The cooperative's form with the data of the case. */
+function formBody(db: LetterDb, template: string, f: { senderId?: string; subject: string; facts?: string; demands: string[] }): string {
+  const p = db.people.find((x) => x.id === f.senderId);
+  return fillTemplate(template, {
+    nadawca: p?.name,
+    adres: p?.address,
+    miejscowość: db.coop?.city,
+    spółdzielnia: db.coop?.name,
+    "adres spółdzielni": db.coop?.address,
+    sprawa: f.subject,
+    opis: f.facts,
+    żądania: f.demands.map((d) => d.trim()).filter(Boolean).map((d, i) => `${i + 1}. ${d}`).join("\n"),
+  });
+}
+
 export interface FirstLetter {
   title: string;
   category: Category;
@@ -87,6 +106,7 @@ export interface FirstLetter {
 }
 
 export function firstLetter(db: LetterDb, f: FirstLetter): LetterDraft {
+  const template = f.addressee === "external" ? undefined : filingRule(db, f.category)?.template;
   const heading = { defect: "Zgłoszenie usterki", billing: "Reklamacja", documents: "Wniosek", complaint: "Skarga", membership: "Wniosek", other: "Wniosek" }[f.category];
   return {
     title: `${heading}: ${f.title}`,
@@ -94,7 +114,7 @@ export function firstLetter(db: LetterDb, f: FirstLetter): LetterDraft {
     addressee: f.addressee,
     authority: f.authority,
     senderId: f.senderId,
-    body: compose(db, {
+    body: template ? formBody(db, template, { senderId: f.senderId, subject: f.title, facts: f.facts, demands: f.demands }) : compose(db, {
       sender: db.people.find((p) => p.id === f.senderId),
       to: f.addressee,
       authority: f.authority,
@@ -116,14 +136,40 @@ export interface ReplyOptions {
   senderId?: string;
   /** Indexes of the analysed points to write about; default: all not fully answered. */
   points?: number[];
+  /** Rules approved for a point (by its index), as cited. */
+  pointBasis?: Record<number, string[]>;
+  /** Provisions for the whole letter; default: those of the case's topic. */
+  support?: Pick<Support, "cite" | "claim">[];
+  /** Arguments of the cooperative to answer; default: those saved in the analysis. */
+  excuses?: ExcuseKey[];
   /** For "outside": the body to notify; default: the one for this kind of problem. */
   authority?: string;
   /** Days I give for the answer in this letter; without it only the rule's deadline is mentioned. */
   days?: number;
+  /** Other cases to take up in the same letter ("missing", "board", "council"). */
+  also?: Case[];
 }
 
-/** The reply a new letter answers: the last one from the cooperative. */
-export const lastReply = (c: Case) => c.events.findLast((e) => e.kind === "response" && !e.authority);
+/** Letters that can cover several cases. */
+export const JOINT_VARIANTS: LetterVariant[] = ["missing", "board", "council"];
+
+/** Letters in which I can set the time for the answer. */
+export const DAYS_VARIANTS: LetterVariant[] = ["reminder", "missing", "inquiry", "board"];
+
+/** Cases a letter in this one could cover too: linked by hand, or answered by the same letter. */
+export function jointCases(db: Pick<Db, "cases">, c: Case): Case[] {
+  const reply = lastReply(c);
+  return db.cases.filter((x) => {
+    if (x.id === c.id || x.stage === "closed" || !lastReply(x)) return false;
+    return c.related?.includes(x.id) || (!!reply?.linkId && lastReply(x)!.linkId === reply.linkId);
+  });
+}
+
+/** Provisions Cerber puts into a letter by itself: only for a topic the user has confirmed, and only those in the database. */
+export function caseSupport(db: Pick<Db, "rules">, c: Case): Support[] {
+  const topic = topicByKey(c.topic);
+  return topic ? topicBasis(topic, db.rules).support.filter((x) => !x.optional) : [];
+}
 
 /** Which letters make sense now, the best one first; none while the answer to my last letter is still due. */
 export function suggestedVariants(c: Case, today: string): LetterVariant[] {
@@ -131,30 +177,41 @@ export function suggestedVariants(c: Case, today: string): LetterVariant[] {
   const reply = lastReply(c);
   const signer = reply?.analysis?.formal?.signer;
   const refused = reply?.analysis?.decision === "refused";
-  const out: LetterVariant[] = [];
+  const next = nextRung(c);
+  const out: LetterVariant[] = askTask(c, today) ? ["inquiry"] : [];
   const wrote = c.events.findLast((e) => OUTGOING_KINDS.includes(e.kind) && !e.authority);
-  if (!late.length && wrote && (!reply || c.events.indexOf(wrote) > c.events.indexOf(reply))) return [];
+  if (!late.length && wrote && (!reply || c.events.indexOf(wrote) > c.events.indexOf(reply))) return out;
   const reminded = late.some((s) => c.events.find((e) => e.id === s.deadline.fromEventId)?.kind === "reminder");
   if (late.length) out.push(...((reminded ? ["council", "reminder"] : ["reminder", "council"]) as LetterVariant[]));
   if (reply) {
-    if (signer === "council") out.push("assembly");
-    else if (signer === "board" && refused) out.push("council", "missing");
-    else if (refused && signer) out.push("board", "missing");
+    if (next && (signer === "council" || (refused && signer))) out.push(next);
     if ((answeredShare(reply.analysis)?.share ?? 1) < 1) out.push("missing");
-    out.push(signer === "admin" || signer === "other" ? "board" : "council");
+    if (next) out.push(next);
   }
   return [...new Set(out)];
 }
 
-function pointParagraphs(reply: CaseEvent, pick?: number[]): string[] {
+const GAP_TEXT = {
+  skipped: "pismo pomija ten punkt. Proszę o jednoznaczne stanowisko.",
+  refused: "Spółdzielnia odmówiła. Podtrzymuję żądanie i proszę o uzasadnienie odmowy oraz wskazanie jej podstawy.",
+  undone: "z pisma nie wynika, że sprawę załatwiono. Proszę o podanie, co zrobiono i kiedy, albo terminu wykonania.",
+};
+
+/** Says no more than the analysis knows: that a point was left out only when it was marked so. */
+function pointText(p: AnalysisPoint): string {
+  if (p.gap) return GAP_TEXT[p.gap];
+  return p.answered === "partly" ? "punkt załatwiono tylko częściowo. Proszę o konkretne ustalenia i daty." : "punkt pozostaje niezałatwiony. Proszę o jednoznaczne stanowisko i termin.";
+}
+
+function pointParagraphs(reply: CaseEvent, from: number, pick?: number[], approved: Record<number, string[]> = {}): string[] {
   const all = reply.analysis?.points ?? [];
-  const chosen = pick ? pick.flatMap((i) => (all[i] ? [all[i]] : [])) : all.filter((p) => p.answered !== "yes");
-  return chosen.map((p, i) => {
+  const chosen = (pick ?? all.flatMap((p, i) => (p.answered === "yes" ? [] : [i]))).filter((i) => all[i]);
+  return chosen.map((index, i) => {
+    const p = all[index];
     const own = p.reply?.trim();
-    const text =
-      own ??
-      (p.answered === "partly" ? "odpowiedź jest niepełna. Proszę o jej uzupełnienie o konkretne ustalenia i daty." : "w piśmie brak odpowiedzi. Proszę o jednoznaczne stanowisko.");
-    return `${i + 1}. ${own ? "" : `${p.point.replace(/[.:\s]+$/, "")}: `}${text}${p.basis && !text.includes(p.basis) ? ` Podstawa: ${p.basis}.` : ""}`;
+    const text = own ?? pointText(p);
+    const basis = [...new Set([...(p.basis ? [p.basis] : []), ...(approved[index] ?? [])])].filter((b) => !text.includes(b));
+    return `${from + i + 1}. ${own ? "" : `${p.point.replace(/[.:\s]+$/, "")}: `}${text}${basis.length ? ` Podstawa: ${basis.join("; ")}.` : ""}`;
   });
 }
 
@@ -181,17 +238,28 @@ function history(c: Case, today: string): string[] {
 export function replyLetter(db: LetterDb, c: Case, today: string, o: ReplyOptions): LetterDraft {
   const reply = lastReply(c);
   const mine = c.events.findLast((e) => OUTGOING_KINDS.includes(e.kind) && !e.authority);
-  const senderId = o.senderId ?? mine?.senderId;
+  const senderId = o.senderId ?? bestSender(db, c);
   const sender = db.people.find((p) => p.id === senderId);
-  const base = { sender, subject: c.title };
+  const also = JOINT_VARIANTS.includes(o.variant) ? (o.also ?? []).filter((x) => lastReply(x)) : [];
+  const cases = [c, ...also];
+  const base = { sender, subject: cases.map((x) => x.title).join("; ") };
+  // An organ's own time for an appeal comes from the statute; mine counts only where the letter names it.
+  if (!DAYS_VARIANTS.includes(o.variant)) o = { ...o, days: undefined };
   const within = o.days ? ` w terminie ${plDays(o.days)} od otrzymania tego pisma` : "";
   const make = (title: string, kind: EventKind, addressee: Addressee, p: Omit<Parts, "sender" | "to" | "subject">): LetterDraft => ({
-    title: `${title}: ${c.title}`,
+    title: `${title}: ${cases.map((x) => x.title).join(" / ")}`,
     kind,
     addressee,
     senderId,
+    ...(o.days ? { replyDays: o.days } : {}),
+    ...(also.length ? { also: also.map((x) => x.id) } : {}),
     body: compose(db, { ...base, to: addressee, ...p }),
   });
+  const seen = new Set<string>();
+  const support = [...(o.support ?? cases.flatMap((x) => caseSupport(db, x)))];
+  const excuses = (o.excuses ?? reply?.analysis?.excuses ?? []).map(excuseByKey);
+  for (const x of excuses) support.push(...excuseSupport(x, c.category, db));
+  const cited = support.filter((x) => !seen.has(x.cite) && seen.add(x.cite));
 
   if (o.variant === "reminder") {
     const late = caseStatus(c, today).open.find((s) => s.state === "late" && s.deadline.party === "coop" && s.deadline.type === "reply");
@@ -208,6 +276,7 @@ export function replyLetter(db: LetterDb, c: Case, today: string, o: ReplyOption
       heading: "Ponaglenie",
       paragraphs,
       demands: [late || !promise ? `odpowiedź na piśmie na wszystkie punkty mojego pisma${within}` : `informację na piśmie, czy i kiedy zapowiedź zostanie wykonana${within}`, "podanie terminu załatwienia sprawy"],
+      support: cited,
       closing: council && to !== "council" && to !== "assembly" ? [`W razie dalszego braku odpowiedzi skieruję sprawę do Rady Nadzorczej (${shortSource(council.source)}).`] : [],
     });
   }
@@ -236,16 +305,53 @@ export function replyLetter(db: LetterDb, c: Case, today: string, o: ReplyOption
     };
   }
 
+  if (o.variant === "inquiry") {
+    const task = askTask(c, today);
+    const about = task && /^\s*(?:zapyta\S*|spyta\S*)\s+o\s+(.+)$/i.exec(task.label)?.[1];
+    const l = make("Pytanie o stan sprawy", "letter", mine?.addressee && mine.addressee !== "external" ? mine.addressee : "board", {
+      heading: "Wniosek o informację",
+      paragraphs: [`${about ? `Pytam o ${about.replace(/[.\s]+$/, "")}.` : "Pytam o: [napisz, o co pytasz]."}${reply ? ` Nawiązuję do Państwa pisma z ${ref(reply)}.` : ""}`],
+      demands: [`pisemną informację, co zrobiono w tej sprawie, z datami i sygnaturami pism${within}`, "podanie przewidywanego terminu jej zakończenia"],
+      closing: deadlineSentence(db, c.category, "letter", "board").slice(o.days ? 1 : 0),
+    });
+    return task ? { ...l, meets: task.id } : l;
+  }
+
+  if (o.variant === "form") {
+    const template = filingRule(db, c.category)?.template;
+    if (!template) throw new Error("Nie zapisano wzoru dla tej kategorii. Dodasz go w Regulaminach, w wymogach formalnych.");
+    const open = (reply?.analysis?.points ?? []).filter((p, i) => (o.points ? o.points.includes(i) : p.answered !== "yes")).map((p) => p.point);
+    return { ...make("Wniosek", "letter", "board", { heading: "", paragraphs: [], demands: [], closing: [] }), body: formBody(db, template, { senderId, subject: c.title, facts: c.description, demands: open }) };
+  }
+
   if (!reply && o.variant === "missing") throw new Error("Nie ma odpowiedzi spółdzielni, do której można się odnieść.");
-  const points = reply ? pointParagraphs(reply, o.points) : [];
+  // The points of every case, numbered through the whole letter.
+  let n = 0;
+  const groups = cases.flatMap((x, i) => {
+    const e = lastReply(x);
+    const lines = e ? pointParagraphs(e, n, i ? undefined : o.points, i ? undefined : o.pointBasis) : [];
+    n += lines.length;
+    return lines.length ? [also.length ? `Sprawa „${x.title}”:\n${lines.join("\n")}` : lines.join("\n")] : [];
+  });
+  const points = groups.join("\n\n");
+  const answers = excuses.length ? [`Odnoszę się do argumentów Spółdzielni:\n${excuses.map((x) => `- ${x.text}`).join("\n")}`] : [];
+  const asks = excuses.map((x) => x.demand);
+  const refs = [...new Set(cases.flatMap((x) => lastReply(x) ?? []).map(ref))];
 
   if (o.variant === "missing") {
     const to: Addressee = mine?.addressee && mine.addressee !== "external" ? mine.addressee : "board";
+    const due = c.deadlines.find((d) => d.type === "reply" && d.party === "coop" && d.fromEventId === mine?.id && d.due < today);
     return make("Uzupełnienie odpowiedzi", "reminder", to, {
       heading: "Wezwanie do uzupełnienia odpowiedzi",
-      paragraphs: [`W odpowiedzi na Państwa pismo z ${ref(reply!)} zwracam uwagę, że nie odnosi się ono w pełni do moich żądań${mine ? ` z pisma z ${ref(mine)}` : ""}. Nadal czekam na stanowisko w następujących sprawach:`, points.join("\n") || "[wymień punkty bez odpowiedzi]"],
-      demands: [`pełną odpowiedź na piśmie na powyższe punkty${within}`],
-      closing: deadlineSentence(db, c.category, "reminder", to).slice(o.days ? 1 : 0),
+      paragraphs: [
+        `W odpowiedzi na Państwa ${refs.length > 1 ? "pisma" : "pismo"} z ${refs.join(" oraz z ")} zwracam uwagę, że nie ${refs.length > 1 ? "załatwiają one" : "załatwia ono"} w pełni moich żądań${mine && !also.length ? ` z pisma z ${ref(mine)}` : ""}. Otwarte pozostają sprawy:`,
+        points || "[wymień niezałatwione punkty]",
+        ...answers,
+      ],
+      demands: [`pełną odpowiedź na piśmie na powyższe punkty${within}`, ...asks],
+      support: cited,
+      // The time for the answer has already run once: the letter does not offer the whole of it again.
+      closing: o.days ? [] : [`Proszę o uzupełnienie odpowiedzi na piśmie bez zbędnej zwłoki.${due ? ` Termin na pełną odpowiedź upłynął ${formatLong(due.due)}${due.source ? ` (${shortSource(due.source)})` : ""}.` : ""}`],
     });
   }
 
@@ -253,10 +359,12 @@ export function replyLetter(db: LetterDb, c: Case, today: string, o: ReplyOption
     return make("Wniosek o stanowisko Zarządu", "letter", "board", {
       heading: "Wniosek o rozpatrzenie sprawy przez Zarząd",
       paragraphs: [
-        ...(reply ? [`Otrzymane pismo z ${ref(reply)}${reply.analysis?.formal?.signer === "admin" ? " podpisała administracja, a nie Zarząd" : " nie rozstrzyga sprawy"}. Proszę o rozpatrzenie mojego wniosku przez Zarząd.`] : ["Proszę o rozpatrzenie mojego wniosku przez Zarząd."]),
-        ...(points.length ? [`Bez pełnej odpowiedzi pozostają:\n${points.join("\n")}`] : []),
+        ...(reply ? [`Otrzymane pismo z ${ref(reply)}${reply.analysis?.formal?.signer === "admin" ? " podpisała administracja, a nie Zarząd" : " nie załatwia sprawy w całości"}. Proszę o rozpatrzenie mojego wniosku przez Zarząd.`] : ["Proszę o rozpatrzenie mojego wniosku przez Zarząd."]),
+        ...(points ? [`Niezałatwione pozostają:\n${points}`] : []),
+        ...answers,
       ],
-      demands: [`rozpatrzenie sprawy przez Zarząd i zawiadomienie mnie na piśmie${within}`, "w razie odmowy uzasadnienie i pouczenie o prawie odwołania do Rady Nadzorczej"],
+      demands: [`rozpatrzenie sprawy przez Zarząd i zawiadomienie mnie na piśmie${within}`, "w razie odmowy uzasadnienie i pouczenie o prawie odwołania do Rady Nadzorczej", ...asks],
+      support: cited,
       closing: deadlineSentence(db, c.category, "letter", "board").slice(o.days ? 1 : 0),
     });
 
@@ -272,14 +380,17 @@ export function replyLetter(db: LetterDb, c: Case, today: string, o: ReplyOption
     heading: appeal || assembly ? `Odwołanie od stanowiska ${assembly ? "Rady Nadzorczej" : "Zarządu"}` : "Skarga na sposób załatwienia sprawy",
     paragraphs: [
       ...(appeal || assembly ? [`Odwołuję się od stanowiska ${assembly ? "Rady Nadzorczej" : "Zarządu"} z ${contested ? ref(contested) : "[data pisma]"}, otrzymanego ${contested ? formatLong(contested.date) : "[data otrzymania]"}.`] : ["Składam skargę na sposób załatwienia mojej sprawy."]),
-      ...history(c, today),
-      ...(points.length ? [`Bez pełnej odpowiedzi pozostają:\n${points.join("\n")}`] : []),
+      ...cases.flatMap((x) => history(x, today).map((h, i) => (also.length && !i ? `Sprawa „${x.title}”. ${h}` : h))),
+      ...(points ? [`Niezałatwione pozostają:\n${points}`] : []),
+      ...answers,
       ...(formal.length ? [`Braki formalne pisma z ${ref(reply!)}: ${formal.join(", ")}.`] : []),
     ],
     demands: [
       ...(assembly ? ["uchylenie stanowiska Rady Nadzorczej i uwzględnienie mojego wniosku"] : appeal ? ["uchylenie stanowiska Zarządu i uwzględnienie mojego wniosku"] : ["zbadanie sprawy i zobowiązanie Zarządu do udzielenia pełnej odpowiedzi"]),
       "zawiadomienie mnie na piśmie o rozstrzygnięciu wraz z uzasadnieniem",
+      ...asks,
     ],
+    support: cited,
     closing: deadlineSentence(db, c.category, "appeal", assembly ? "assembly" : "council"),
     attachments: ["kopie dotychczasowej korespondencji", "zestawienie przebiegu sprawy"],
   });
