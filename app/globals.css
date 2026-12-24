@@ -1266,6 +1266,101 @@ label.field > span {
   overflow: auto;
 }
 
+.checks {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.checks li {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 6px;
+}
+
+textarea.letter {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.basis > details,
+.cite > .section-text {
+  margin-left: 24px;
+  font-size: 13px;
+}
+
+.basis summary,
+.cite summary {
+  cursor: pointer;
+}
+
+.modal label.radio:has(> span:not(.chip)) {
+  flex-wrap: nowrap;
+  align-items: start;
+}
+
+.count-editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.count-editor input[type="number"] {
+  width: 70px;
+}
+
+.count-editor input[type="text"] {
+  flex: 1 1 160px;
+}
+
+/* the way through the organs of the cooperative */
+.ladder {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: 13px;
+}
+
+.ladder li {
+  position: relative;
+  padding: 0 0 10px 20px;
+}
+
+.ladder li::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  background: var(--surface);
+}
+
+.ladder li.done::before {
+  background: var(--muted);
+  border-color: var(--muted);
+}
+
+.ladder li.now::before {
+  background: var(--info-text);
+  border-color: var(--info-text);
+}
+
+.ladder li.later strong {
+  font-weight: 500;
+}
+
+.ladder .btn.link {
+  display: block;
+  font-size: 13px;
+}
+
 /* ---------- modal ---------- */
 
 .modal-backdrop {

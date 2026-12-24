@@ -6,7 +6,8 @@ import { pdfText } from "@/lib/server/pdf";
 import type { FileRef } from "@/lib/types";
 
 /**
- * Changes with files, as multipart form data: "op" (addEvent | sendDraft | attachFiles | addRules), "args" (JSON)
+ * Changes with files, as multipart form data: "op" (addEvent | sendDraft | attachFiles |
+ * startCase | attachDraftFiles | addRules), "args" (JSON)
  * and the files under "files".
  */
 export async function POST(req: Request) {
@@ -29,6 +30,13 @@ export async function POST(req: Request) {
       if (op === "attachFiles") {
         if (!stored.length) throw new ops.OpError("Nie wybrano plików.");
         return await mutate((db) => ops.attachFiles(db, args.caseId, args.eventId, stored));
+      }
+      if (op === "startCase") {
+        return await mutate((db) => ops.startCase(db, { ...args, draft: { ...args.draft, files: stored } }));
+      }
+      if (op === "attachDraftFiles") {
+        if (!stored.length) throw new ops.OpError("Nie wybrano plików.");
+        return await mutate((db) => ops.updateDraft(db, args.caseId, args.draftId, { files: stored }));
       }
       if (op === "addRules") {
         const file = stored[0];

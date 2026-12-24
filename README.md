@@ -12,12 +12,12 @@
 - **Lista według pilności.** Sprawy są podzielone na *Wymaga działania* (po terminie, odpowiedź do analizy, brak terminu), *W toku* i *Zamknięte*. Każdy wiersz pokazuje jedną dużą liczbę: **+26** dni po terminie na czerwono, **5** dni do terminu na bursztynowo, **?** gdy brakuje terminu, **skan** gdy odpowiedź czeka na analizę – oraz pasek, ile terminu już minęło.
 - **Etapy sprawy.** Szkic → czeka na odpowiedź → odpowiedź → eskalacja (ponaglenie, odwołanie do Rady Nadzorczej…) → zamknięta, z wynikiem: załatwiona, częściowo, odmowa, wycofana. Pismo do spółdzielni samo przestawia sprawę na „czeka”, jej odpowiedź – na „odpowiedź”, odwołanie – na „eskalację”.
 - **Terminy liczone jak w prawie.** Od dnia złożenia lub doręczenia pisma, w dniach kalendarzowych; koniec w sobotę, niedzielę lub święto przesuwa się na następny dzień roboczy (Kodeks cywilny art. 115, z Wielkanocą, Bożym Ciałem i Wigilią od 2025 r.). Termin wynika z **reguły regulaminu** dla kategorii spraw („usterki – 14 dni, Regulamin § 4”) albo jest **ustawiany ręcznie**, gdy regulamin nic nie mówi. Cerber nigdy nie zakłada domyślnej liczby dni: sprawa bez terminu jest oznaczona i prosi o jego ustawienie.
-- **Terminy w obie strony.** Odpowiedź spółdzielni spełnia otwarte terminy odpowiedzi i pokazuje, czy przyszła w terminie, czy *3 dni po terminie*. Zobowiązania z jej pism („wymiana pionu do 30.11”) i Twoje terminy – na przykład na odwołanie – są pilnowane tak samo.
+- **Terminy w obie strony.** Odpowiedź spółdzielni spełnia otwarte terminy pism nie nowszych niż ona (możesz wskazać które, a pismo „sprawa w toku” nie musi spełniać żadnego) i pokazuje, czy przyszła w terminie, czy *3 dni po terminie*. Zobowiązania z jej pism („wymiana pionu do 30.11”) i Twoje terminy – na przykład na odwołanie – są pilnowane tak samo.
 - **Oś terminu.** W sprawie pasek od Twojego pisma do terminu i dalej do dziś: na niebiesko czas, który spółdzielnia miała, w czerwone paski dni zwłoki.
 - **Oś czasu od najnowszych.** Trzy ostatnie zdarzenia i odpowiedzi do analizy są rozwinięte, starsze zwinięte do jednej linii. Rzadsze działania (edycja, dołączenie do innej sprawy, usunięcie) są w menu „⋯”.
 - **Następny krok.** Jedna karta, widoczna także przy przewijaniu długiej sprawy, mówi, co teraz zrobić, z jednym przyciskiem: otwórz gotowy projekt ponaglenia, skopiuj polecenie dla Claude'a („Przeanalizuj odpowiedź spółdzielni w sprawie #4”), ustaw brakujący termin, odhacz swój termin, wgraj odpowiedź.
-- **Niepełne odpowiedzi i sprawy bez ruchu.** Odpowiedź, która według analizy załatwia mniej niż połowę Twoich punktów, nie odhacza terminu na zielono – widać *½ odpowiedź niepełna*, a sprawa bez dalszych terminów trafia do „Wymaga działania” z propozycją ponaglenia o brakujące punkty. Sprawa z odpowiedzią, bez terminów i bez zdarzeń od 14 dni dostaje flagę *brak następnego kroku*.
-- **Skany i dokumenty.** Skan upuszczony na sprawę otwiera formularz odpowiedzi spółdzielni z tym plikiem. PDF-y, zdjęcia, e-maile Outlooka (`.msg`) i inne pliki przy każdym zdarzeniu, do otwarcia jednym kliknięciem. Claude czyta z `.msg` nadawcę, adresatów, datę wysłania, treść i załączniki.
+- **Niepełne odpowiedzi i sprawy bez ruchu.** Odpowiedź, która według analizy załatwia mniej niż połowę Twoich punktów, nie odhacza terminu na zielono – widać *½ odpowiedź niepełna*, a sprawa trafia do „Wymaga działania”, także gdy biegnie jeszcze jakaś obietnica; możesz odpowiedzieć na pominięte punkty albo wybrać *Na razie czekam*. Sprawa z odpowiedzią, bez terminów i bez zdarzeń od 14 dni dostaje flagę *brak następnego kroku*.
+- **Skany i dokumenty.** Skan upuszczony na sprawę otwiera formularz odpowiedzi spółdzielni z tym plikiem. PDF-y, zdjęcia, e-maile (`.msg`, `.eml`) i inne pliki przy każdym zdarzeniu, do otwarcia jednym kliknięciem. Claude czyta z e-maila nadawcę, adresatów, datę wysłania, treść i załączniki.
 - **Regulaminy.** Statut, regulaminy i ustawy wczytane z PDF-u z warstwą tekstową, z pliku tekstowego albo wklejone – podzielone na paragrafy, z wyszukiwarką odporną na odmianę słów („terminu” znajduje „termin”). Zeskanowany regulamin bez tekstu odczytuje Claude. Nowa wersja dokumentu zastępuje starą, która zostaje dla spraw ocenianych według niej.
 - **Daty pisma.** Oprócz daty złożenia lub otrzymania: data na piśmie spółdzielni („pismo z 11.09”, otrzymane 17.09 – widać, gdy pismo datowane w terminie przyszło po nim), data, którą spółdzielnia nadała Twojemu pismu, i znacznik daty przybliżonej.
 - **Przesuwane obietnice.** Gdy spółdzielnia znów przesuwa to samo („ankieta w lipcu”, „w sierpniu”, „do końca roku”), termin zachowuje historię: ile razy go przesunięto i ile razy dopiero po upływie.
@@ -25,7 +25,13 @@
 - **Jedno pismo w kilku sprawach.** Odpowiedź na dwie sprawy dodajesz raz i wskazujesz drugą sprawę: pliki są wspólne, poprawki trafiają do obu, analiza zostaje osobna. Sprawy można też po prostu powiązać.
 - **Forma odpowiedzi.** Analiza zapisuje, kto podpisał pismo (Zarząd czy administracja), czy jest uzasadnienie i pouczenie o odwołaniu.
 - **Zestawienie do skargi.** Przycisk *Zestawienie* w sprawie otwiera chronologię do druku lub PDF: pisma z sygnaturami, terminy i jak się skończyły, przesuwane obietnice, punkty bez odpowiedzi, braki formalne. Zakładka *Zestawienie i osoby* pokazuje, jak spółdzielnia odpowiada: ile w terminie, mediana dni, bez odpowiedzi po terminie – razem, według lat i według inicjałów z sygnatury.
-- **Projekty pism.** Ponaglenia i odwołania przygotowane przez Claude'a leżą w sprawie, gotowe do skopiowania i wydruku. Wysyłasz je sam, a przycisk *Wysłane* dodaje pismo na oś czasu z terminem odpowiedzi. Niewysłany projekt jest widoczny na liście spraw.
+- **Od problemu do pisma.** *Nowa* prowadzi przez trzy kroki: opis i zdjęcia, żądania i przepisy, gotowe pismo. Cerber rozpoznaje temat (prąd, gaz, przeciek, porzucony pojazd, kopie dokumentów, opłaty…), proponuje adresata, ponumerowane żądania i przepisy. Sprawę z zagrożeniem oznacza jako *pilną* i trzyma na górze listy.
+- **Podpowiedzi odpowiedzi.** *Przygotuj pismo* układa z danych sprawy ponaglenie, odpowiedź na pominięte punkty, wniosek o stanowisko Zarządu, odwołanie lub skargę do Rady Nadzorczej, odwołanie do Walnego albo zawiadomienie organu zewnętrznego. Działa bez Claude'a; prywatne notatki nigdy nie trafiają do pisma. Czego brakuje, zostaje w `[nawiasach]`.
+- **Ustawy z API Sejmu.** Ustawa o spółdzielniach mieszkaniowych, Prawo spółdzielcze, Prawo budowlane, ustawa o odpadach, Kodeks cywilny i Prawo o ruchu drogowym: najnowszy tekst jednolity jednym kliknięciem, z ostrzeżeniem, gdy ustawę zmieniono później.
+- **Kontrola przed wysłaniem.** Każdy powołany przepis jest szukany w bazie, a niepotwierdzony zaznaczony. Do tego adresat i jego termin, uprawniony nadawca, wymagany wzór, niewypełnione pola, brak załączników. Cerber porównuje numery przepisów, nie ich sens.
+- **Droga sprawy.** Administracja → Zarząd → Rada Nadzorcza → Walne Zgromadzenie, z terminami ze statutu. Odwołanie ma własny termin, nie termin kategorii. Po odmowie podpisanej przez organ Cerber sam dodaje Twój termin na odwołanie, jeśli zapisano go w *Regulaminach*. Po zignorowanym ponagleniu proponuje skargę do Rady, nie kolejne ponaglenie. Organ spoza spółdzielni (nadzór budowlany, urząd miasta) ma osobne terminy i nie psuje statystyk.
+- **Projekty pism.** Do edycji, wydruku lub zapisu w PDF, pobrania w DOCX i skopiowania, z załącznikami. Wysyłasz je sam, a przycisk *Wysłane* dodaje pismo na oś czasu z terminem odpowiedzi. Niewysłany projekt jest widoczny na liście spraw.
+- **Przypomnienia poza aplikacją.** *Terminy do kalendarza* pobiera plik `.ics` z alarmami, a `bun run remind` pokazuje powiadomienie Windows (do Harmonogramu zadań).
 - **Demo.** *Wczytaj demo* dodaje fikcyjną spółdzielnię z regulaminem, wyciągiem ze statutu i sześcioma sprawami na każdym etapie, z datami liczonymi od dziś – jedna po terminie z gotowym ponagleniem, jedna z terminem za kilka dni, jedna bez terminu, jedna z wygenerowanym skanem odpowiedzi do analizy (powołuje się na nieistniejący § 9 – Claude powinien to wyłapać), eskalacja do Rady Nadzorczej z gotową analizą i sprawa zamknięta. *Usuń demo* usuwa tylko dane demo.
 - **Jasny lub ciemny.** Przełącznik na dole paska: jak w systemie, jasny, ciemny. Wybór zostaje w przeglądarce i nie miga przy starcie.
 
@@ -55,7 +61,8 @@ W Claude Desktop dodaj to samo polecenie w `mcpServers` w jego konfiguracji. Ser
 
 Przykłady:
 
-- „Co nowego w Cerberze?” – przegląd: po terminie, zbliżające się terminy, odpowiedzi do analizy, sprawy bez terminu.
+- „Co nowego w Cerberze?” (także jako prompt MCP `co_nowego`) – przegląd, analiza nowych odpowiedzi i przygotowanie brakujących projektów pism.
+- „Lampa na klatce iskrzy, zdjęcie `C:\Zdjęcia\lampa.jpg`, przygotuj zgłoszenie.”
 - „Wczytaj do Cerbera statut z `C:\Dokumenty\statut.pdf` i ustal terminy odpowiedzi” – także zeskanowany; Claude zapisze reguły terminów z paragrafami.
 - „Dodaj do sprawy #7 odpowiedź spółdzielni otrzymaną 20.10, skan `C:\Skany\odp.pdf`, i ją przeanalizuj.”
 - „Przygotuj ponaglenie w sprawie #7.”
@@ -66,13 +73,17 @@ Przykłady:
 | `create_case`, `update_case` | Nowa sprawa; tytuł, kategoria, etap, wynik |
 | `add_event`, `update_event`, `attach_document` | Zdarzenia na osi czasu i pliki z dysku; pismo zakłada termin odpowiedzi z reguły kategorii albo podany `reply_deadline`; daty pisma i nadawca |
 | `share_event`, `link_events`, `link_cases` | To samo pismo w kilku sprawach (wspólne pliki), połączenie pisma dodanego dwa razy, sprawy powiązane |
-| `read_document` | Strony skanu jako obrazy i warstwa tekstowa PDF-u (e-mail `.msg`: nagłówki, treść, załączniki), razem z kontekstem sprawy i listą rzeczy do sprawdzenia |
+| `read_document` | Strony skanu jako obrazy i warstwa tekstowa PDF-u (e-mail `.msg` / `.eml`: nagłówki, treść, załączniki), razem z kontekstem sprawy i listą rzeczy do sprawdzenia |
 | `read_scan` | Dowolny plik z dysku (np. zeskanowany regulamin) bez zapisywania go |
 | `save_analysis` | Analiza: punkty pisma załatwione lub nie, zastrzeżenia z paragrafami, następny krok; zobowiązania spółdzielni i Twoje terminy trafiają do terminów sprawy |
 | `set_deadline` | Dodanie, zmiana, spełnienie lub odrzucenie terminu; przesunięcie obietnicy z historią (`moved_on`, `earlier`) |
 | `get_people`, `save_person` | Członek, pełnomocnik z zakresem, inne osoby |
 | `get_stats`, `export_case` | Jak spółdzielnia odpowiada (terminy, mediana, według lat i sygnatur); chronologia sprawy do skargi |
-| `save_draft`, `send_draft` | Projekt pisma w sprawie; oznaczenie go jako wysłanego (pismo na osi czasu z terminem odpowiedzi) |
+| `start_case` | Nowy problem: sprawa z ułożonym pierwszym pismem, przepisami z bazy i zdjęciami |
+| `suggest_reply` | Gotowy tekst z danych sprawy: ponaglenie, odpowiedź na punkty, odwołanie, skarga, zawiadomienie organu |
+| `check_citations`, `import_law` | Sprawdzenie powołanych przepisów w bazie; ustawa z API Sejmu |
+| `set_organ_rule`, `set_filing_rule`, `save_coop` | Terminy organów i odwołań ze statutu, wymogi formalne pism, dane do nagłówka |
+| `get_draft`, `save_draft`, `send_draft` | Treść projektu; zapis lub zmiana, z kontrolą przed wysłaniem; oznaczenie go jako wysłanego (pismo na osi czasu z terminem odpowiedzi) |
 | `import_rules`, `search_rules`, `get_rules`, `set_deadline_rule` | Statut i regulaminy, wyszukiwanie paragrafów, reguły terminów dla kategorii spraw |
 
 ## Dane i prywatność
@@ -83,7 +94,7 @@ Wszystko jest lokalnie, w jednym pliku JSON:
 - `~/.cerber/files/` – skany i dokumenty,
 - `~/.cerber/backups/` – kopia z każdego dnia, w którym coś się zmieniło (ostatnie 30).
 
-Inny katalog ustawisz zmienną `CERBER_DATA_DIR` (zobacz `.env.example`). Skany czyta Claude w Twojej sesji – trafiają do niego tylko wtedy, gdy o to poprosisz. Repozytorium zawiera wyłącznie kod.
+Inny katalog ustawisz zmienną `CERBER_DATA_DIR` (zobacz `.env.example`). Skany czyta Claude w Twojej sesji – trafiają do niego tylko wtedy, gdy o to poprosisz. Repozytorium zawiera wyłącznie kod. Pobranie ustawy wysyła do api.sejm.gov.pl tylko numer aktu. Plik kalendarza zawiera tytuły spraw: jeśli wgrasz go do kalendarza w chmurze, trafią one tam razem z nim.
 
 ## Bezpieczeństwo
 
@@ -107,6 +118,9 @@ app/
   api/upload                   zmiany z plikami: zdarzenie ze skanem, załącznik, regulamin
   api/files/[id]               podgląd zapisanego pliku
   api/export/[id]              zestawienie sprawy do druku (?format=md – Markdown)
+  api/drafts/[caseId]/[id]     pismo do druku (?format=docx – Word)
+  api/laws                     ustawa z API Sejmu
+  api/calendar                 otwarte terminy jako .ics
   api/demo                     wczytanie / usunięcie danych demo
 proxy.ts                       API tylko dla żądań do 127.0.0.1 / localhost
 components/                    „Na dziś”, lista spraw, widok sprawy, formularze, regulaminy, ikony, motyw
@@ -119,6 +133,12 @@ lib/
   status.ts                    po terminie, zbliża się, bez terminu, do analizy, niepełna odpowiedź,
                                projekt do wysłania, bez ruchu; kolejność listy
   rules.ts                     podział regulaminu na paragrafy, wyszukiwanie
+  filing.ts                    który termin ma pismo, według adresata
+  topics.ts, laws.ts           tematy zgłoszeń (żądania, przepisy, adresat) i lista ustaw
+  letters.ts, letterView.ts    układanie pism z danych sprawy; wersja do druku
+  citations.ts, presend.ts     sprawdzanie przepisów i kontrola przed wysłaniem
+  escalation.ts                droga sprawy przez organy spółdzielni
+  ics.ts, remind.ts            kalendarz i treść przypomnienia
   format.ts                    sprawy jako tekst dla Claude'a
   report.ts                    zestawienie sprawy: Markdown i strona do druku
   stats.ts                     czas i terminowość odpowiedzi, przesuwane obietnice
@@ -126,6 +146,8 @@ lib/
   server/db.ts                 plik JSON: blokada, zapis atomowy, kopie zapasowe
   server/files.ts, pdf.ts      pliki; tekst i obrazy stron PDF, zdjęcia przeskalowane dla Claude'a
   server/msg.ts                e-maile Outlooka (.msg): własny czytnik MS-CFB, bez zależności
+  server/eml.ts                zapisane e-maile (.eml), bez zależności
+  server/lawFetch.ts, docx.ts  teksty jednolite z API Sejmu; pismo w DOCX
   server/demo.ts               „skan” odpowiedzi spółdzielni do demo
 ```
 
@@ -136,6 +158,7 @@ bun run dev            # serwer deweloperski na http://127.0.0.1:3200
 bun run build          # build produkcyjny
 bun run start          # uruchomienie buildu produkcyjnego
 bun run mcp            # serwer MCP ręcznie (zwykle uruchamia go Claude)
+bun run remind         # co wymaga dziś działania, jako powiadomienie Windows (--print: tylko w terminalu)
 bun run typecheck
 bun run lint           # ESLint (reguły Next.js + TypeScript), bez ostrzeżeń
 bun run test           # testy jednostkowe, API i integracyjny serwera MCP

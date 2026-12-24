@@ -1,12 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { samplePdf, withTempDataDir } from "@/lib/testUtils";
 import * as ops from "@/lib/ops";
 import { mutate } from "@/lib/server/db";
 import type { Case, Db } from "@/lib/types";
 import { POST as action } from "./action/route";
+import { GET as calendar } from "./calendar/route";
 import { DELETE as removeDemo, POST as loadDemo } from "./demo/route";
+import { GET as draftPage } from "./drafts/[caseId]/[draftId]/route";
 import { GET as exportCase } from "./export/[id]/route";
 import { GET as file } from "./files/[id]/route";
+import { POST as laws } from "./laws/route";
 import { GET as state } from "./state/route";
 import { POST as upload } from "./upload/route";
 
@@ -171,6 +174,67 @@ describe("API", () => {
     expect((await action(json({ op: "deleteRules", args: { id: doc.id } }))).status).toBe(200);
     const gone = await file(new Request(`${ORIGIN}/api/files/x`), { params: Promise.resolve({ id: doc.file.id }) });
     expect(gone.status).toBe(404);
+  });
+
+  it("starts a case with a letter and photos, edits, prints and deletes it", async () => {
+    const photo = new File(["x"], "zdjecie.png", { type: "image/png" });
+    const res = await upload(form("startCase", { title: "Lampa", category: "defect", urgent: true, draft: { title: "Zgłoszenie: lampa", body: "Miasto, {data}\n\nTreść", addressee: "board" } }, [photo]));
+    expect(res.status).toBe(200);
+    let c = (await getState()).db.cases[0];
+    const id = c.drafts[0].id;
+    const fileId = c.drafts[0].files![0].id;
+    const served = () => file(new Request(`${ORIGIN}/api/files/x`), { params: Promise.resolve({ id: fileId }) });
+    expect((await served()).status).toBe(200);
+
+    // Files come only through an upload: a made-up reference in JSON is ignored.
+    const fake = [{ id: "nopenope00", name: "x", mime: "x", size: 1 }];
+    expect((await action(json({ op: "updateDraft", args: { caseId: 1, draftId: id, patch: { title: "Nowy", files: fake } } }))).status).toBe(200);
+    expect((await upload(form("attachDraftFiles", { caseId: 1, draftId: id }, [new File(["y"], "b.txt")]))).status).toBe(200);
+    expect((await upload(form("attachDraftFiles", { caseId: 1, draftId: id }))).status).toBe(400);
+    c = (await getState()).db.cases[0];
+    expect(c.drafts[0].files!.map((f) => f.name)).toEqual(["zdjecie.png", "b.txt"]);
+    await action(json({ op: "removeDraftFile", args: { caseId: 1, draftId: id, fileId } }));
+    expect((await served()).status).toBe(404);
+
+    const page = (q = "", caseId = "1") => draftPage(new Request(`${ORIGIN}/api/drafts/1/${id}${q}`), { params: Promise.resolve({ caseId, draftId: id }) });
+    const html = await page();
+    expect(html.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
+    expect(await html.text()).toContain('class="date"');
+    const docx = await page("?format=docx");
+    expect(docx.headers.get("Content-Disposition")).toContain("Nowy.docx");
+    expect((await docx.arrayBuffer()).byteLength).toBeGreaterThan(1000);
+    expect((await page("", "x")).status).toBe(400);
+
+    const added = await action(json({ op: "addDraft", args: { caseId: 1, title: "D", body: "x", meta: { kind: "letter", files: fake } } }));
+    expect(((await added.json()) as { result: { files?: unknown } }).result.files).toBeUndefined();
+    await action(json({ op: "deleteCase", args: { caseId: 1 } }));
+  });
+
+  it("saves the rules of the organs, the filing rules and the cooperative, and gives a calendar", async () => {
+    for (const [op, args] of [
+      ["setOrganRule", { organ: "council", patch: { reply: { months: 3, days: 14, source: "§ 24" } } }],
+      ["setFilingRule", { category: "documents", memberOnly: true, source: "§ 4" }],
+      ["saveCoop", { name: "SM", address: " " }],
+    ] as const)
+      expect((await action(json({ op, args }))).status).toBe(200);
+    const { db } = await getState();
+    expect(db).toMatchObject({ organRules: [{ organ: "council" }], filingRules: [{ memberOnly: true }], coop: { name: "SM" } });
+    await action(json({ op: "saveCoop", args: { name: "" } }));
+    expect((await getState()).db.coop).toBeUndefined();
+    const ics = await calendar();
+    expect(ics.headers.get("Content-Type")).toContain("text/calendar");
+    expect(await ics.text()).toContain("BEGIN:VCALENDAR");
+  });
+
+  it("refuses a request for an act it cannot make, without touching the network", async () => {
+    const net = vi.spyOn(globalThis, "fetch");
+    const post = (body: unknown, origin = ORIGIN) => laws(new Request(`${ORIGIN}/api/laws`, { method: "POST", headers: { Origin: origin }, body: JSON.stringify(body) }));
+    expect((await post({ what: 5 })).status).toBe(400);
+    expect((await post({ what: "pb", articles: "62" })).status).toBe(400);
+    expect((await post({ what: "../secret" })).status).toBe(502);
+    expect((await post({ what: "pb" }, "https://evil.example")).status).toBe(403);
+    expect(net).not.toHaveBeenCalled();
+    net.mockRestore();
   });
 
   it("loads and removes the demo", async () => {

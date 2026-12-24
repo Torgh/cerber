@@ -31,7 +31,7 @@ describe("next step", () => {
     const { c } = waiting();
     expect(step(c, "2026-10-02")).toMatchObject({ kicker: "Czekamy", title: "Zostało 13 dni", secondary: undefined });
     expect(step(c, "2026-10-15")?.title).toBe("Termin mija dziś");
-    expect(step(c, "2026-10-20")).toMatchObject({ tone: "late", primary: { type: "ask" }, secondary: { type: "event", kind: "reminder" } });
+    expect(step(c, "2026-10-20")).toMatchObject({ tone: "late", primary: { type: "compose", variant: "reminder" }, secondary: { type: "event", kind: "reminder" } });
   });
 
   it("offers only a draft that has not been sent, and marks that draft as sent", () => {
@@ -42,7 +42,7 @@ describe("next step", () => {
       secondary: { type: "event", kind: "reminder", draftId: draft.id },
     });
     draft.sentAt = "2026-10-16";
-    expect(step(c, "2026-10-20")?.primary.type).toBe("ask");
+    expect(step(c, "2026-10-20")?.primary.type).toBe("compose");
   });
 
   it("does not suggest closing a case that still waits for a promise", () => {

@@ -1,11 +1,29 @@
 /** Splitting the cooperative's statute and rules into paragraphs, and searching them. */
 import type { RulesDoc, RulesSection } from "./types";
 
-const HEAD = /^[ \t]*(§[ \t]*\d+[a-z]?|Art\.[ \t]*\d+[a-z¹²³⁴⁵⁶⁷⁸⁹⁰]*)[ \t.]*/gim;
+const HEAD = /^[ \t]*(§[ \t]*\d+[a-z]?|Art\.[ \t]*\d+[a-z¹²³⁴⁵⁶⁷⁸⁹⁰]*(?:\[\w+\])?)[ \t.]*/gim;
+
+const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+const SUP_LETTERS: Record<string, string> = { a: "ᵃ", b: "ᵇ", c: "ᶜ", d: "ᵈ", e: "ᵉ", f: "ᶠ", g: "ᵍ", h: "ʰ", i: "ⁱ", j: "ʲ", k: "ᵏ", l: "ˡ", m: "ᵐ" };
+export const SUP_CLASS = `${SUP}${Object.values(SUP_LETTERS).join("")}`;
+
+/** "8[1]" (how the text layer of the Dziennik Ustaw writes it) → "8¹". */
+export function superscripts(s: string): string {
+  return s.replace(/(?<=[\da-z])\[(\d{1,3}[a-m]?)\]/g, (_, x: string) => [...x].map((ch) => SUP_LETTERS[ch] ?? SUP[+ch]).join(""));
+}
+
+const plain = (s: string) => [...s].map((ch) => (SUP.includes(ch) ? SUP.indexOf(ch) : (Object.entries(SUP_LETTERS).find(([, v]) => v === ch)?.[0] ?? ch))).join("");
+
+/** One form of a paragraph's number however it is written: "Art. 8¹", "art. 8[1]", "art. 8^1" → "art8^1"; "§ 31" → "§31". */
+export function canonRef(s: string): string {
+  return superscripts(s.toLowerCase().replace(/\^(\d+[a-m]?)/g, "[$1]"))
+    .replace(new RegExp(`[${SUP_CLASS}]+`, "g"), (x) => `^${plain(x)}`)
+    .replace(/[\s.]/g, "");
+}
 
 /** "§ 12" → "§ 12"; "§12." → "§ 12"; "Art.8¹" → "Art. 8¹". */
 function cleanRef(raw: string): string {
-  const s = raw.trim().replace(/\.$/, "");
+  const s = superscripts(raw.trim().replace(/\.$/, ""));
   if (s.startsWith("§")) return `§ ${s.slice(1).trim()}`;
   return s.replace(/^Art\.\s*/i, "Art. ");
 }
@@ -13,6 +31,7 @@ function cleanRef(raw: string): string {
 export function splitSections(text: string): RulesSection[] {
   const t = text.replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").trim();
   if (!t) return [];
+  if ([...t.matchAll(LAW_HEAD)].length >= 5) return splitLaw(t);
   const heads = [...t.matchAll(HEAD)];
   if (heads.length < 2) return chunk(t);
   const out: RulesSection[] = [];
@@ -24,6 +43,39 @@ export function splitSections(text: string): RulesSection[] {
     out.push({ ref: cleanRef(m[1]), text: body });
   });
   return out;
+}
+
+/** An article of an act: "Art. 62a. 1. …". The full stop after the number tells it from "Art. 5 ust. 2" at the start of a line. */
+const LAW_HEAD = /^[ \t]*Art\. ?(\d+[a-z]*(?:\[\w+\]|[¹²³⁴⁵⁶⁷⁸⁹⁰]+)?)\. ?/gm;
+
+/**
+ * The text of an act from the Dziennik Ustaw: the announcement before it, page headers and headings of chapters are
+ * left out, and an article quoted inside another one (its number goes back) stays in that article.
+ */
+export function splitLaw(text: string): RulesSection[] {
+  let t = text.replace(/\r\n?/g, "\n");
+  const annex = /Załącznik\s+do\s+obwieszczenia/.exec(t);
+  if (annex) t = t.slice(annex.index);
+  t = t
+    .replace(/^[ \t]*Dziennik Ustaw[ \t]+–[ \t]+\d+[ \t]+–[ \t]+Poz\.[ \t]+\d+[ \t]*\n?/gm, "")
+    .replace(/^[ \t]*(\d{4}-\d{2}-\d{2}|©.*)[ \t]*\n/gm, "")
+    .replace(/([a-ząćęłńóśźż])-\n([a-ząćęłńóśźż])/g, "$1$2");
+  const heads: { ref: string; start: number; body: number }[] = [];
+  let last = "";
+  for (const m of t.matchAll(LAW_HEAD)) {
+    const ref = `Art. ${superscripts(m[1])}`;
+    const key = canonRef(ref);
+    if (last && key.localeCompare(last, "pl", { numeric: true }) <= 0) continue;
+    last = key;
+    heads.push({ ref, start: m.index, body: m.index + m[0].length });
+  }
+  return heads.map((h, i) => ({
+    ref: h.ref,
+    text: superscripts(t.slice(h.body, heads[i + 1]?.start ?? t.length))
+      .replace(/\n\s*(?:Rozdział|Oddział|DZIAŁ|TYTUŁ|KSIĘGA|CZĘŚĆ)\s+[\dIVXLC]+[^\n]*(?:\n[^\n]*){0,6}\s*$/, "")
+      .replace(/\n{2,}/g, "\n")
+      .trim(),
+  }));
 }
 
 /** A text without paragraphs: pieces of about 1500 characters, cut at blank lines. */
@@ -65,7 +117,7 @@ export interface RulesHit {
 
 export function searchRules(docs: RulesDoc[], query: string, limit = 8, includeOld = false): RulesHit[] {
   const terms = [...new Set(fold(query).split(/[^a-z0-9§]+/).filter((w) => w.length >= 3).map(stem))];
-  const refQuery = /§\s*(\d+[a-z]?)/i.exec(query)?.[1];
+  const refs = new Set([...query.matchAll(new RegExp(`(?:§|art\\.?)\\s*\\d+[a-z]{0,2}(?![a-z])(?:[${SUP_CLASS}]+|\\[\\w+\\]|\\^\\w+)?`, "gi"))].map((m) => canonRef(m[0])));
   const hits: RulesHit[] = [];
   for (const doc of docs) {
     if (doc.supersededBy && !includeOld) continue;
@@ -76,7 +128,7 @@ export function searchRules(docs: RulesDoc[], query: string, limit = 8, includeO
         const n = hay.split(term).length - 1;
         if (n) score += 1 + Math.min(n, 5) * 0.2;
       }
-      if (refQuery && s.ref === `§ ${refQuery}`) score += 10;
+      if (refs.has(canonRef(s.ref))) score += 10;
       if (score > 0) hits.push({ docId: doc.id, docTitle: doc.title, ref: s.ref, text: s.text, score });
     }
   }

@@ -1,7 +1,9 @@
 /** The one thing to do now in a case: shown on the case's card and on the "Na dziś" screen. */
 import { formatDate, plDays } from "./dates";
-import { answeredShare, type CaseStatus } from "./status";
-import type { Case, DeadlineRule, EventKind } from "./types";
+import { answeredShare, unansweredReply, type CaseStatus } from "./status";
+import type { LetterVariant } from "./letters";
+import { organOf } from "./filing";
+import { ADDRESSEE_LABEL, OUTGOING_KINDS, type Case, type DeadlineRule, type EventKind } from "./types";
 
 export type StepAction = { label: string } & (
   | { type: "ask"; command: string }
@@ -9,6 +11,8 @@ export type StepAction = { label: string } & (
   | { type: "event"; kind?: EventKind; draftId?: string }
   | { type: "deadline"; deadlineId?: string }
   | { type: "done"; deadlineId: string }
+  | { type: "compose"; variant: LetterVariant }
+  | { type: "accept"; eventId: string }
   | { type: "edit-case" }
   | { type: "open-case" }
 );
@@ -26,31 +30,35 @@ const ask = (command: string): StepAction => ({ type: "ask", label: "Kopiuj pole
 
 export function nextStep(c: Case, st: CaseStatus, rule?: DeadlineRule): Step | null {
   if (c.stage === "closed") return null;
-  const lateCoop = st.open.find((s) => s.state === "late" && s.deadline.party === "coop");
+  const lateCoop = st.open.find((s) => s.state === "late" && s.deadline.party === "coop" && !s.chased);
   const lateMine = st.open.find((s) => s.state === "late" && s.deadline.party === "me");
   const soonMine = st.open.find((s) => s.state === "soon" && s.deadline.party === "me");
   const unsent = st.unsent[st.unsent.length - 1];
 
   if (lateCoop) {
-    const { due, source } = lateCoop.deadline;
+    const { due, source, type, authority, fromEventId } = lateCoop.deadline;
+    const letter = c.events.find((e) => e.id === fromEventId);
+    // A reminder that was ignored too: time for the Supervisory Board, not for another reminder.
+    const again = type === "reply" && !authority && letter?.kind === "reminder";
     return {
       tone: "late",
       kicker: "Następny krok",
-      title: "Wyślij ponaglenie",
-      text: `Spółdzielnia miała czas do ${formatDate(due)}${source ? ` (${source})` : ""}. ${unsent ? `Projekt „${unsent.title}” czeka na wysłanie.` : "Claude przygotuje projekt ponaglenia."}`,
-      primary: unsent ? { type: "open-draft", label: "Otwórz projekt", draftId: unsent.id } : ask(`Przygotuj ponaglenie w sprawie #${c.id} (Cerber).`),
-      secondary: { type: "event", label: "Wysłane", kind: "reminder", draftId: unsent?.id },
+      title: unsent ? "Wyślij projekt pisma" : again ? "Skarga do Rady Nadzorczej" : "Wyślij ponaglenie",
+      text: `${authority ?? "Spółdzielnia"}: termin minął ${formatDate(due)}${source ? ` (${source})` : ""}. ${unsent ? `Projekt „${unsent.title}” czeka na wysłanie.` : again ? "Ponaglenie zostało bez odpowiedzi." : "Cerber przygotuje projekt ponaglenia."}`,
+      primary: unsent ? { type: "open-draft", label: "Otwórz projekt", draftId: unsent.id } : { type: "compose", label: again ? "Przygotuj skargę" : "Przygotuj ponaglenie", variant: again ? "council" : "reminder" },
+      secondary: { type: "event", label: "Wysłane", kind: unsent?.kind ?? (again ? "appeal" : "reminder"), draftId: unsent?.id },
     };
   }
   const mine = lateMine ?? soonMine;
   if (mine) {
-    const { id, label, due, source } = mine.deadline;
+    const { id, label, due, source, appeal, fromEventId } = mine.deadline;
+    const fromCouncil = c.events.find((e) => e.id === fromEventId)?.analysis?.formal?.signer === "council";
     return {
       tone: lateMine ? "late" : "normal",
       kicker: "Twój termin",
       title: label,
       text: `${lateMine ? "Minął" : "Mija"} ${formatDate(due)}${source ? ` · ${source}` : ""}.`,
-      primary: { type: "done", label: "Zrobione", deadlineId: id },
+      primary: appeal ? (unsent ? { type: "open-draft", label: "Otwórz projekt", draftId: unsent.id } : { type: "compose", label: "Przygotuj odwołanie", variant: fromCouncil ? "assembly" : "council" }) : { type: "done", label: "Zrobione", deadlineId: id },
       secondary: { type: "deadline", label: "Szczegóły", deadlineId: id },
     };
   }
@@ -62,14 +70,21 @@ export function nextStep(c: Case, st: CaseStatus, rule?: DeadlineRule): Step | n
       text: "Claude przeczyta skan, sprawdzi go z regulaminem i wyłapie zobowiązania z datami.",
       primary: ask(`Przeanalizuj odpowiedź spółdzielni w sprawie #${c.id} (Cerber).`),
     };
-  if (st.flags.includes("no-deadline"))
+  if (st.flags.includes("no-deadline")) {
+    // The category rule is about letters to the administration and the Board only.
+    const letter = c.events.findLast((e) => OUTGOING_KINDS.includes(e.kind));
+    const to = letter && organOf(letter.kind, letter.addressee);
+    const other = to === "council" || to === "assembly" || to === "external";
     return {
       tone: "normal",
       kicker: "Brakuje terminu",
       title: "Ustaw termin odpowiedzi",
-      text: rule ? `Regulamin: ${plDays(rule.days)} (${rule.source}).` : "Regulamin nie podaje terminu dla tej kategorii – ustaw go ręcznie albo poproś Claude o sprawdzenie.",
+      text: other
+        ? `Adresat: ${letter!.authority ?? ADDRESSEE_LABEL[to]}. Termin dla zgłoszeń do Zarządu tu nie obowiązuje – ustaw właściwy ręcznie${to === "external" ? "" : " albo zapisz regułę w Regulaminach"}.`
+        : rule ? `Regulamin: ${plDays(rule.days)} (${rule.source}).` : "Regulamin nie podaje terminu dla tej kategorii – ustaw go ręcznie albo poproś Claude o sprawdzenie.",
       primary: { type: "deadline", label: "Ustaw termin" },
     };
+  }
   if (unsent)
     return {
       tone: "normal",
@@ -80,15 +95,15 @@ export function nextStep(c: Case, st: CaseStatus, rule?: DeadlineRule): Step | n
       secondary: { type: "event", label: "Wysłane", draftId: unsent.id },
     };
   if (st.flags.includes("incomplete")) {
-    const reply = [...c.events].reverse().find((e) => e.kind === "response")!;
+    const reply = unansweredReply(c)!;
     const sh = answeredShare(reply.analysis)!;
     return {
       tone: "normal",
       kicker: "Niepełna odpowiedź",
       title: `Załatwiono ${sh.answered} z ${sh.total} punktów`,
       text: `Odpowiedź z ${formatDate(reply.date)} przyszła, ale pomija większość Twoich punktów.${reply.analysis?.nextStep ? ` ${reply.analysis.nextStep}` : ""}`,
-      primary: ask(`Przygotuj ponaglenie w sprawie #${c.id} (Cerber) o punkty, na które spółdzielnia nie odpowiedziała.`),
-      secondary: { type: "edit-case", label: "Zamknij sprawę" },
+      primary: { type: "compose", label: "Przygotuj odpowiedź", variant: "missing" },
+      secondary: st.next ? { type: "accept", label: "Na razie czekam", eventId: reply.id } : { type: "edit-case", label: "Zamknij sprawę" },
     };
   }
   if (c.stage === "draft")

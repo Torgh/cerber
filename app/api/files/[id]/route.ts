@@ -12,6 +12,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     const db = await readDb();
     let ref: FileRef | undefined;
     for (const c of db.cases) for (const e of c.events) ref ??= e.files.find((f) => f.id === id);
+    for (const c of db.cases) for (const d of c.drafts) ref ??= d.files?.find((f) => f.id === id);
     ref ??= db.rules.find((r) => r.file?.id === id)?.file;
     if (!ref) throw new OpError("Nie ma takiego pliku.", 404);
     const data = await readStored(ref);

@@ -1,12 +1,16 @@
 "use client";
 import { Fragment, useState } from "react";
 import { daysBetween, formatDate, plDays } from "@/lib/dates";
+import { ladder } from "@/lib/escalation";
 import { eventDates, personText } from "@/lib/format";
+import type { LetterVariant } from "@/lib/letters";
 import { nextStep, type StepAction } from "@/lib/nextStep";
 import { caseStatus, deadlineState, formalIssues, isIncomplete, promiseMoves, type CaseStatus, type DeadlineState } from "@/lib/status";
 import {
+  ADDRESSEE_LABEL,
   BASIS_LABEL,
   CATEGORY_LABEL,
+  DECISION_LABEL,
   EVENT_LABEL,
   METHOD_LABEL,
   OUTGOING_KINDS,
@@ -23,6 +27,7 @@ import type { AppState } from "./App";
 import { CaseLink } from "./CaseLink";
 import { countdownOf, deadlineStart } from "./countdown";
 import { CaseForm, DeadlineForm, EventForm, LinkForm } from "./forms";
+import { Compose, DraftItem } from "./letters";
 import * as I from "./icons";
 import { Menu } from "./Menu";
 import { StepCard, useCopy } from "./StepCard";
@@ -32,6 +37,7 @@ type Dialog =
   | { kind: "event"; event?: CaseEvent; initialKind?: EventKind; draft?: Draft; files?: File[] }
   | { kind: "deadline"; deadline?: Deadline }
   | { kind: "link"; event?: CaseEvent }
+  | { kind: "compose"; variant?: LetterVariant }
   | null;
 
 const EVENT_ICON: Record<EventKind, (p: { size?: number }) => React.ReactNode> = {
@@ -136,6 +142,7 @@ function AnalysisBox({ e }: { e: CaseEvent }) {
               <span>
                 {p.point}
                 {p.note && <span className="muted"> – {p.note}</span>}
+                {p.basis && <span className="muted"> ({p.basis})</span>}
               </span>
             </li>
           ))}
@@ -152,17 +159,18 @@ function AnalysisBox({ e }: { e: CaseEvent }) {
           ))}
         </ul>
       )}
-      {a.formal && (
+      {(a.formal || a.decision) && (
         <div style={{ marginTop: 6, display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {a.formal.signer && (
+          {a.decision && a.decision !== "none" && <span className={`chip${a.decision === "refused" ? " late" : a.decision === "granted" ? " ok" : " soon"}`}>{DECISION_LABEL[a.decision]}</span>}
+          {a.formal?.signer && (
             <span className={`chip${a.formal.signer === "admin" || a.formal.signer === "other" ? " soon" : ""}`}>
               podpis: {a.formal.signedBy ?? SIGNER_LABEL[a.formal.signer]}
             </span>
           )}
-          {a.formal.appealInstruction !== undefined && (
+          {a.formal?.appealInstruction !== undefined && (
             <span className={`chip${a.formal.appealInstruction ? " ok" : " late"}`}>{a.formal.appealInstruction ? "z pouczeniem" : "bez pouczenia o odwołaniu"}</span>
           )}
-          {a.formal.justification !== undefined && (
+          {a.formal?.justification !== undefined && (
             <span className={`chip${a.formal.justification ? " ok" : " late"}`}>{a.formal.justification ? "z uzasadnieniem" : "bez uzasadnienia"}</span>
           )}
         </div>
@@ -202,6 +210,8 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
     else if (a.type === "event") setDialog({ kind: "event", initialKind: a.kind, draft: c.drafts.find((d) => d.id === a.draftId) });
     else if (a.type === "deadline") setDialog({ kind: "deadline", deadline: c.deadlines.find((d) => d.id === a.deadlineId) });
     else if (a.type === "done") void action("updateDeadline", { caseId: c.id, deadlineId: a.deadlineId, patch: { doneAt: today } }).then(reload);
+    else if (a.type === "compose") setDialog({ kind: "compose", variant: a.variant });
+    else if (a.type === "accept") void action("updateEvent", { caseId: c.id, eventId: a.eventId, patch: { accepted: true } }).then(reload);
     else setDialog({ kind: "case" });
   };
 
@@ -277,6 +287,7 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
               <span className="kind">
                 <Icon size={14} />
                 {e.title !== EVENT_LABEL[e.kind] ? EVENT_LABEL[e.kind] : ""}
+                {e.authority ? ` · ${e.authority}` : e.addressee ? ` · ${ADDRESSEE_LABEL[e.addressee]}` : ""}
                 {e.method ? ` · ${METHOD_LABEL[e.method]}` : ""}
                 {e.reference ? ` · ${e.reference}` : ""}
               </span>
@@ -380,6 +391,7 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
   items.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order).reverse();
 
   const deadlines = c.deadlines.map((d) => deadlineState(d, today, c)).sort((a, b) => a.deadline.due.localeCompare(b.deadline.due));
+  const route = ladder(db, c, today);
   const formalCount = c.events.filter((e) => formalIssues(e.analysis).length).length;
   const lastEvent = c.events[c.events.length - 1];
 
@@ -415,7 +427,7 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
       <header className="case-head">
         <div className="info">
           <div className="kicker">
-            #{c.id} · {CATEGORY_LABEL[c.category]} · {STAGE_LABEL[c.stage]}
+            {c.urgent && <span className="chip late">pilne</span>} #{c.id} · {CATEGORY_LABEL[c.category]} · {STAGE_LABEL[c.stage]}
             {c.demo ? " · demo" : ""}
           </div>
           <h1>{c.title}</h1>
@@ -515,51 +527,69 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
             )}
           </div>
 
-          {c.drafts.length > 0 && (
+          {c.events.length > 0 && c.stage !== "closed" && (
             <div className="panel">
               <h2 className="label" style={{ margin: 0 }}>
-                Projekty pism
+                Droga sprawy
               </h2>
+              <ol className="ladder">
+                {route.steps.map((s) => (
+                  <li key={s.rung} className={s.state} aria-current={s.state === "now" ? "step" : undefined}>
+                    <strong>{s.label}</strong>
+                    {s.text && <span className="muted"> {s.text}</span>}
+                    {s.variant && (
+                      <button className="btn link" onClick={() => setDialog({ kind: "compose", variant: s.variant })}>
+                        Przygotuj pismo
+                      </button>
+                    )}
+                  </li>
+                ))}
+                {route.outside && (
+                  <li className="later">
+                    <strong>{route.outside.name}</strong> <span className="muted">{route.outside.when}</span>
+                    <button className="btn link" onClick={() => setDialog({ kind: "compose", variant: "outside" })}>
+                      Przygotuj pismo
+                    </button>
+                  </li>
+                )}
+              </ol>
+            </div>
+          )}
+
+          {c.stage !== "closed" && !c.drafts.length && (
+            <button className="btn" onClick={() => setDialog({ kind: "compose" })}>
+              Przygotuj pismo
+            </button>
+          )}
+          {c.drafts.length > 0 && (
+            <div className="panel">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <h2 className="label" style={{ margin: 0 }}>
+                  Projekty pism
+                </h2>
+                {c.stage !== "closed" && (
+                  <button className="btn link" style={{ fontSize: 13 }} onClick={() => setDialog({ kind: "compose" })}>
+                    + Przygotuj
+                  </button>
+                )}
+              </div>
               <div style={{ marginTop: 6 }}>
                 {[...c.drafts].reverse().map((d) => (
-                  <details
+                  <DraftItem
                     key={d.id}
-                    id={`draft-${d.id}`}
-                    className="draft"
+                    db={db}
+                    c={c}
+                    d={d}
+                    today={today}
                     open={openDraft === d.id}
-                    onToggle={(e) => {
-                      const isOpen = (e.currentTarget as HTMLDetailsElement).open;
+                    onToggle={(isOpen) => {
                       if (isOpen !== (openDraft === d.id)) setOpenDraft(isOpen ? d.id : null);
                     }}
-                  >
-                    <summary>
-                      <strong style={{ flex: 1 }}>{d.title}</strong>
-                      <span className={d.sentAt ? "muted" : "tone-soon"} style={{ fontSize: 12 }}>
-                        {d.sentAt ? `wysłany ${formatDate(d.sentAt)}` : `${formatDate(d.at.slice(0, 10))} · do wysłania`}
-                      </span>
-                    </summary>
-                    <pre>{d.body}</pre>
-                    <div className="toolbar" style={{ marginBottom: 10 }}>
-                      <button className="btn small" onClick={() => copy(d.body)}>
-                        <I.Copy size={14} /> {copied === d.body ? "Skopiowano" : "Kopiuj"}
-                      </button>
-                      {!d.sentAt && (
-                        <button className="btn small" onClick={() => setDialog({ kind: "event", draft: d })}>
-                          <I.Send size={14} /> Wysłane
-                        </button>
-                      )}
-                      <button
-                        className="btn small danger"
-                        onClick={async () => {
-                          if (!confirm("Usunąć projekt?")) return;
-                          await action("deleteDraft", { caseId: c.id, draftId: d.id });
-                          await reload();
-                        }}
-                      >
-                        Usuń
-                      </button>
-                    </div>
-                  </details>
+                    copied={copied}
+                    copy={copy}
+                    onSent={() => setDialog({ kind: "event", draft: d })}
+                    reload={reload}
+                  />
                 ))}
               </div>
             </div>
@@ -640,17 +670,29 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
         <EventForm
           c={c}
           event={dialog.event}
+          db={db}
           initialKind={dialog.initialKind}
           draft={dialog.draft}
           initialFiles={dialog.files}
-          people={db.people}
-          rule={rule}
           today={today}
           onClose={() => setDialog(null)}
           onSaved={closeAndReload}
         />
       )}
       {dialog?.kind === "deadline" && <DeadlineForm c={c} deadline={dialog.deadline} today={today} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
+      {dialog?.kind === "compose" && (
+        <Compose
+          db={db}
+          c={c}
+          today={today}
+          initial={dialog.variant}
+          onClose={() => setDialog(null)}
+          onSaved={async (id) => {
+            await closeAndReload();
+            showDraft(id);
+          }}
+        />
+      )}
       {dialog?.kind === "link" && <LinkForm c={c} cases={db.cases} event={dialog.event} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
     </div>
   );

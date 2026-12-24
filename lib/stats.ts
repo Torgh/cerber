@@ -1,14 +1,15 @@
 /** How the cooperative answers: response times, lateness, incomplete and formally flawed replies, moved promises. */
 import { daysBetween } from "./dates";
 import { formalIssues, isIncomplete, promiseMoves } from "./status";
-import type { Case, CaseEvent, Db } from "./types";
+import { OUTGOING_KINDS, type Case, type CaseEvent, type Db } from "./types";
 
 /** One of my letters the cooperative had to answer. */
 export interface ReplyRecord {
   caseId: number;
   caseTitle: string;
   letter: CaseEvent;
-  due: string;
+  /** Undefined: the letter had no deadline, only the time to its reply is known. */
+  due?: string;
   reply?: CaseEvent;
   /** When the deadline was met; without `reply` it was marked by hand. */
   doneAt?: string;
@@ -39,7 +40,7 @@ export function replyRecords(db: Db, today: string): ReplyRecord[] {
   const out: ReplyRecord[] = [];
   for (const c of realCases(db)) {
     for (const d of c.deadlines) {
-      if (d.party !== "coop" || d.type !== "reply" || d.dropped) continue;
+      if (d.party !== "coop" || d.type !== "reply" || d.dropped || d.authority) continue;
       const letter = c.events.find((e) => e.id === d.fromEventId);
       if (!letter) continue;
       const reply = d.doneEventId ? c.events.find((e) => e.id === d.doneEventId) : undefined;
@@ -61,6 +62,28 @@ export function replyRecords(db: Db, today: string): ReplyRecord[] {
       });
     }
   }
+  // Letters without a deadline: left out of "on time", but their waiting time must not disappear.
+  for (const c of realCases(db)) {
+    c.events.forEach((letter, i) => {
+      if (!OUTGOING_KINDS.includes(letter.kind) || letter.authority || letter.dateApprox) return;
+      if (c.deadlines.some((d) => d.type === "reply" && d.fromEventId === letter.id)) return;
+      const reply = c.events.slice(i + 1).find((e) => e.kind === "response" && !e.authority);
+      if (!reply) return;
+      out.push({
+        caseId: c.id,
+        caseTitle: c.title,
+        letter,
+        reply,
+        doneAt: reply.date,
+        days: daysBetween(letter.date, reply.date),
+        late: 0,
+        pending: false,
+        incomplete: isIncomplete(reply.analysis),
+        formal: formalIssues(reply.analysis),
+        handler: handlerOf(reply.reference),
+      });
+    });
+  }
   return out.sort((a, b) => a.letter.date.localeCompare(b.letter.date));
 }
 
@@ -77,11 +100,21 @@ export interface Summary {
   maxLate?: { days: number; caseId: number; letterDate: string };
   incomplete: number;
   formal: number;
+  /** Answered letters that had no deadline – not in the numbers above. */
+  noDeadline?: { letters: number; medianDays: number; max: { days: number; caseId: number; letterDate: string } };
 }
 
-function summarize(rs: ReplyRecord[]): Summary {
+function median(days: number[]): number | undefined {
+  const s = [...days].sort((a, b) => a - b);
+  if (!s.length) return undefined;
+  return s.length % 2 ? s[(s.length - 1) / 2] : Math.round((s[s.length / 2 - 1] + s[s.length / 2]) / 2);
+}
+
+function summarize(all: ReplyRecord[]): Summary {
+  const rs = all.filter((r) => r.due);
+  const free = all.filter((r) => !r.due).sort((a, b) => b.days! - a.days!);
   const answered = rs.filter((r) => !r.pending);
-  const days = answered.map((r) => r.days!).sort((a, b) => a - b);
+  const days = answered.map((r) => r.days!);
   const worst = [...rs].sort((a, b) => b.late - a.late)[0];
   return {
     letters: rs.length,
@@ -91,10 +124,13 @@ function summarize(rs: ReplyRecord[]): Summary {
     pending: rs.filter((r) => r.pending).length,
     pendingLate: rs.filter((r) => r.pending && r.late > 0).length,
     avgDays: days.length ? Math.round(days.reduce((s, d) => s + d, 0) / days.length) : undefined,
-    medianDays: days.length ? (days.length % 2 ? days[(days.length - 1) / 2] : Math.round((days[days.length / 2 - 1] + days[days.length / 2]) / 2)) : undefined,
+    medianDays: median(days),
     maxLate: worst && worst.late > 0 ? { days: worst.late, caseId: worst.caseId, letterDate: worst.letter.date } : undefined,
     incomplete: answered.filter((r) => r.incomplete).length,
     formal: answered.filter((r) => r.formal.length).length,
+    noDeadline: free.length
+      ? { letters: free.length, medianDays: median(free.map((r) => r.days!))!, max: { days: free[0].days!, caseId: free[0].caseId, letterDate: free[0].letter.date } }
+      : undefined,
   };
 }
 
@@ -118,7 +154,7 @@ export function stats(db: Db, today: string): Stats {
   };
   const items = realCases(db).flatMap((c) =>
     c.deadlines
-      .filter((d) => d.party === "coop" && d.type === "task")
+      .filter((d) => d.party === "coop" && d.type === "task" && !d.authority)
       .map((d) => ({ caseId: c.id, label: d.label, ...promiseMoves(d) })),
   );
   return {

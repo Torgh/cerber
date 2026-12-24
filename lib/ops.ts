@@ -4,14 +4,18 @@
  * one…) are the same whichever side makes the change.
  */
 import { nanoid } from "nanoid";
-import { deadlineFrom, isValidDate } from "./dates";
-import { splitSections } from "./rules";
+import { deadlineFrom, formatLong, isValidDate } from "./dates";
+import { replyRule } from "./filing";
+import { canonRef, splitSections } from "./rules";
 import {
   OUTGOING_KINDS,
+  type Addressee,
   type Analysis,
   type Case,
   type CaseEvent,
   type Category,
+  type Coop,
+  type Count,
   type Db,
   type Deadline,
   type DeadlineBasis,
@@ -19,13 +23,18 @@ import {
   type Draft,
   type EventKind,
   type FileRef,
+  type FilingRule,
+  type LawInfo,
   type Method,
+  type Organ,
+  type OrganRule,
   type Outcome,
   type Party,
   type Person,
   type PersonRole,
   type RulesDoc,
   type RulesKind,
+  type RulesSection,
   type Stage,
 } from "./types";
 
@@ -70,6 +79,8 @@ export interface CaseInput {
   title: string;
   category: Category;
   description?: string;
+  urgent?: boolean;
+  topic?: string;
 }
 
 export function createCase(db: Db, input: CaseInput): Case {
@@ -81,6 +92,8 @@ export function createCase(db: Db, input: CaseInput): Case {
     category: input.category,
     description: input.description?.trim() || undefined,
     stage: "draft",
+    urgent: input.urgent || undefined,
+    topic: input.topic || undefined,
     createdAt: t,
     updatedAt: t,
     events: [],
@@ -98,6 +111,7 @@ export interface CasePatch {
   description?: string;
   stage?: Stage;
   outcome?: Outcome | null;
+  urgent?: boolean;
 }
 
 export function updateCase(db: Db, id: number, patch: CasePatch): Case {
@@ -109,6 +123,7 @@ export function updateCase(db: Db, id: number, patch: CasePatch): Case {
   if (patch.category !== undefined) c.category = patch.category;
   if (patch.description !== undefined) c.description = patch.description.trim() || undefined;
   if (patch.stage !== undefined) c.stage = patch.stage;
+  if (patch.urgent !== undefined) c.urgent = patch.urgent || undefined;
   if (patch.outcome !== undefined) c.outcome = patch.outcome ?? undefined;
   if (c.stage !== "closed") c.outcome = undefined;
   touch(db, c);
@@ -143,10 +158,11 @@ export function linkCases(db: Db, caseId: number, otherId: number, unlink = fals
   touch(db, b);
 }
 
-/** Files of `files` that no event and no rules document uses any more – safe to delete from disk. */
+/** Files of `files` that no event, draft or rules document uses any more – safe to delete from disk. */
 export function unreferenced(db: Db, files: FileRef[]): FileRef[] {
   const used = new Set<string>();
   for (const c of db.cases) for (const e of c.events) for (const f of e.files) used.add(f.id);
+  for (const c of db.cases) for (const d of c.drafts) for (const f of d.files ?? []) used.add(f.id);
   for (const r of db.rules) if (r.file) used.add(r.file.id);
   return files.filter((f) => !used.has(f.id));
 }
@@ -154,6 +170,8 @@ export function unreferenced(db: Db, files: FileRef[]): FileRef[] {
 /** How long the cooperative has: a number of days from the event, or a fixed date. */
 export interface DeadlineInput {
   days?: number;
+  /** Calendar months, counted before the days ("3 miesiące + 14 dni"). */
+  months?: number;
   due?: string;
   basis: DeadlineBasis;
   source?: string;
@@ -172,9 +190,17 @@ export interface EventInput {
   dateApprox?: boolean;
   senderId?: string;
   files?: FileRef[];
+  addressee?: Addressee;
+  /** An outside body: my letter to it, or its reply. */
+  authority?: string;
   /**
-   * For my letters: the deadline for the reply. Leave it out to use the deadline rule of the case's
-   * category (from the rules); null for no deadline (the case then shows "set a deadline").
+   * For a reply: the deadlines (ids) it really answers. Leave it out for all open ones started by letters
+   * not newer than the reply; an empty list for an interim reply ("zlecono ekspertyzę") that meets none.
+   */
+  answers?: string[];
+  /**
+   * For my letters: the deadline for the reply. Leave it out to use the rule for its addressee or the case's
+   * category (from the rules, see replyRule); null for no deadline (the case then shows "set a deadline").
    */
   replyDeadline?: DeadlineInput | null;
 }
@@ -188,8 +214,25 @@ function resolveDue(start: string, d: DeadlineInput): string {
     checkDate(d.due, "Termin");
     return d.due;
   }
-  if (d.days === undefined || !Number.isFinite(d.days) || d.days < 0) throw new OpError("Termin: podaj liczbę dni albo datę.");
-  return deadlineFrom(start, Math.round(d.days));
+  const c = countOf(d);
+  if (!c) throw new OpError("Termin: podaj liczbę dni albo datę.");
+  return deadlineFrom(start, c.days, c.months);
+}
+
+function countOf(d: DeadlineInput): Count | undefined {
+  if (d.due) return undefined;
+  const ok = (n: number | undefined) => n === undefined || (Number.isFinite(n) && n >= 0);
+  if ((d.days === undefined && !d.months) || !ok(d.days) || !ok(d.months)) return undefined;
+  return { ...(d.months ? { months: Math.round(d.months) } : {}), days: Math.round(d.days ?? 0) };
+}
+
+/** Reply deadlines a reply meets when nobody says otherwise: open ones, of the same body, for letters not newer than it. */
+export function answerable(c: Case, date: string, authority?: string): Deadline[] {
+  return c.deadlines.filter((d) => {
+    if (d.party !== "coop" || d.type !== "reply" || d.doneAt || d.dropped || (d.authority ?? "") !== (authority ?? "")) return false;
+    const letter = c.events.find((e) => e.id === d.fromEventId);
+    return !letter || letter.date <= date;
+  });
 }
 
 export function addEvent(db: Db, caseId: number, input: EventInput): { event: CaseEvent; deadline?: Deadline } {
@@ -211,7 +254,10 @@ export function addEvent(db: Db, caseId: number, input: EventInput): { event: Ca
     dateApprox: input.dateApprox || undefined,
     senderId: input.senderId || undefined,
     files: input.files ?? [],
+    authority: input.authority?.trim() || undefined,
   };
+  if (OUTGOING_KINDS.includes(input.kind)) event.addressee = event.authority ? "external" : input.addressee || undefined;
+  if (event.addressee === "external" && !event.authority) throw new OpError("Podaj nazwę organu zewnętrznego.");
   c.events.push(event);
   sortEvents(c);
 
@@ -220,8 +266,8 @@ export function addEvent(db: Db, caseId: number, input: EventInput): { event: Ca
     if (c.stage !== "closed") c.stage = input.kind === "appeal" || c.stage === "escalated" ? "escalated" : "waiting";
     let d = input.replyDeadline;
     if (d === undefined) {
-      const rule = db.deadlineRules.find((r) => r.category === c.category);
-      d = rule ? { days: rule.days, basis: "rules", source: rule.source } : null;
+      const rule = replyRule(db, c.category, input.kind, event.addressee);
+      d = rule ? { days: rule.days, months: rule.months, basis: "rules", source: rule.source } : null;
     }
     if (d) {
       deadline = {
@@ -233,17 +279,30 @@ export function addEvent(db: Db, caseId: number, input: EventInput): { event: Ca
         basis: d.basis,
         source: d.source?.trim() || undefined,
         fromEventId: event.id,
+        count: countOf(d),
+        authority: event.authority,
       };
       c.deadlines.push(deadline);
     }
-  } else if (input.kind === "response") {
-    if (c.stage !== "closed") c.stage = "answered";
-    for (const d of c.deadlines) {
-      if (d.party === "coop" && d.type === "reply" && !d.doneAt && !d.dropped) {
-        d.doneAt = event.date;
-        d.doneEventId = event.id;
+    if (input.kind === "appeal")
+      for (const x of c.deadlines) {
+        if (x.appeal && x.party === "me" && !x.doneAt && !x.dropped) {
+          x.doneAt = event.date;
+          x.doneEventId = event.id;
+        }
       }
+  } else if (input.kind === "response") {
+    const can = answerable(c, event.date, event.authority);
+    const met = input.answers ? can.filter((d) => input.answers!.includes(d.id)) : can;
+    for (const d of met) {
+      d.doneAt = event.date;
+      d.doneEventId = event.id;
     }
+    // An old letter added later, or an interim reply, does not end the waiting.
+    const waiting = c.deadlines.some((d) => d.party === "coop" && d.type === "reply" && !d.doneAt && !d.dropped);
+    const newer = c.events.some((e) => OUTGOING_KINDS.includes(e.kind) && e.date > event.date);
+    const interim = input.answers?.length === 0;
+    if (c.stage !== "closed" && !waiting && !newer && !interim) c.stage = "answered";
   }
   touch(db, c);
   return { event, deadline };
@@ -274,6 +333,9 @@ export interface EventPatch {
   registeredDate?: string | null;
   dateApprox?: boolean;
   senderId?: string | null;
+  addressee?: Addressee | null;
+  authority?: string | null;
+  accepted?: boolean;
 }
 
 /** The same letter in the other cases it is linked to (see shareEvent). */
@@ -284,10 +346,36 @@ function linkedCopies(db: Db, e: CaseEvent): { c: Case; e: CaseEvent }[] {
   return out;
 }
 
+/**
+ * The date of a letter was corrected: deadlines counted from it move too, and deadlines it met are met
+ * on the new date. Dates given outright (a promise, a date set by hand) stay.
+ */
+function moveDeadlines(db: Db, c: Case, e: CaseEvent, date: string) {
+  for (const d of c.deadlines) {
+    if (d.doneEventId === e.id) d.doneAt = date;
+    if (d.fromEventId !== e.id) continue;
+    let count = d.count;
+    if (!count && d.basis === "rules" && d.type === "reply") {
+      // Saved before Cerber kept the count: recognise it by the rule that gave this very date.
+      const r = replyRule(db, c.category, e.kind, e.addressee) ?? db.deadlineRules.find((x) => x.category === c.category);
+      if (r && deadlineFrom(e.date, r.days, "months" in r ? r.months : 0) === d.due) count = { days: r.days, ...("months" in r && r.months ? { months: r.months } : {}) };
+    }
+    if (!count) continue;
+    d.count = count;
+    d.due = deadlineFrom(date, count.days, count.months);
+  }
+}
+
 function applyEventPatch(db: Db, c: Case, e: CaseEvent, patch: EventPatch) {
-  if (patch.date !== undefined) {
+  if (patch.date !== undefined && patch.date !== e.date) {
+    moveDeadlines(db, c, e, patch.date);
     e.date = patch.date;
     sortEvents(c);
+  }
+  if (patch.addressee !== undefined) e.addressee = patch.addressee ?? undefined;
+  if (patch.authority !== undefined) {
+    e.authority = patch.authority?.trim() || undefined;
+    for (const d of c.deadlines) if (d.fromEventId === e.id && d.type === "reply") d.authority = e.authority;
   }
   if (patch.title !== undefined) e.title = patch.title.trim() || defaultTitle(e.kind);
   if (patch.description !== undefined) e.description = patch.description.trim() || undefined;
@@ -309,6 +397,7 @@ export function updateEvent(db: Db, caseId: number, eventId: string, patch: Even
   if (patch.registeredDate) checkDate(patch.registeredDate, "Data rejestracji");
   checkPerson(db, patch.senderId ?? undefined);
   applyEventPatch(db, c, e, patch);
+  if (patch.accepted !== undefined) e.accepted = patch.accepted || undefined; // per case, like the analysis
   for (const x of linkedCopies(db, e)) applyEventPatch(db, x.c, x.e, patch);
   return e;
 }
@@ -338,6 +427,8 @@ export function shareEvent(db: Db, caseId: number, eventId: string, otherCaseId:
     dateApprox: e.dateApprox,
     senderId: e.senderId,
     files: e.files.map((f) => ({ ...f })),
+    addressee: e.addressee,
+    authority: e.authority,
     replyDeadline,
   });
   res.event.linkId = e.linkId;
@@ -431,6 +522,8 @@ export interface NewDeadline extends DeadlineInput {
   /** Counted from this date when `days` is given; defaults to the event's date, or today. */
   from?: string;
   fromEventId?: string;
+  /** My time to appeal; the appeal meets it. */
+  appeal?: boolean;
 }
 
 export function addDeadline(db: Db, caseId: number, input: NewDeadline, todayIso: string): Deadline {
@@ -448,6 +541,9 @@ export function addDeadline(db: Db, caseId: number, input: NewDeadline, todayIso
     basis: input.basis,
     source: input.source?.trim() || undefined,
     fromEventId: ev?.id,
+    count: ev ? countOf(input) : undefined,
+    authority: ev?.authority,
+    appeal: input.appeal || undefined,
   };
   c.deadlines.push(d);
   touch(db, c);
@@ -491,6 +587,7 @@ export function updateDeadline(db: Db, caseId: number, deadlineId: string, patch
       checkDate(patch.movedOn, "Data przesunięcia");
       recordMove(d, { due: d.due, movedOn: patch.movedOn, source: d.source });
     }
+    if (patch.due !== d.due) d.count = undefined;
     d.due = patch.due;
   }
   if (patch.basis !== undefined) d.basis = patch.basis;
@@ -568,6 +665,7 @@ export function saveAnalysis(db: Db, caseId: number, eventId: string, input: Ana
         basis: "letter",
         source: x.source ?? `${e.title}, ${e.date}`,
         fromEventId: e.id,
+        appeal: (party === "me" && /odwoł/i.test(x.label)) || undefined,
       };
       c.deadlines.push(d);
       added.push(d);
@@ -575,23 +673,113 @@ export function saveAnalysis(db: Db, caseId: number, eventId: string, input: Ana
   };
   add("coop", commitments);
   add("me", myDeadlines);
+  const appeal = appealDeadline(db, c, e);
+  if (appeal) added.push(appeal);
   touch(db, c);
   return { event: e, added, moved };
 }
 
-export function addDraft(db: Db, caseId: number, title: string, body: string): Draft {
+/**
+ * An organ refused: the statute gives me so many days to appeal. Only from a saved rule, never guessed,
+ * and only for a decision signed by the organ itself.
+ */
+function appealDeadline(db: Db, c: Case, e: CaseEvent): Deadline | undefined {
+  const a = e.analysis;
+  const signer = a?.formal?.signer;
+  if (e.authority || (a?.decision !== "refused" && a?.decision !== "partly") || (signer !== "board" && signer !== "council")) return undefined;
+  const rule = db.organRules.find((r) => r.organ === signer)?.appeal;
+  if (!rule || c.deadlines.some((d) => d.appeal && d.fromEventId === e.id)) return undefined;
+  const count = { ...(rule.months ? { months: rule.months } : {}), days: rule.days };
+  const d: Deadline = {
+    id: nanoid(10),
+    party: "me",
+    type: "task",
+    label: signer === "board" ? "Odwołanie do Rady Nadzorczej" : "Odwołanie do Walnego Zgromadzenia",
+    due: deadlineFrom(e.date, rule.days, rule.months),
+    basis: "rules",
+    source: rule.source,
+    fromEventId: e.id,
+    count,
+    appeal: true,
+  };
+  c.deadlines.push(d);
+  return d;
+}
+
+/** What a draft becomes when it is sent. */
+export type DraftMeta = Pick<Draft, "kind" | "addressee" | "authority" | "senderId" | "files">;
+
+function applyDraftMeta(db: Db, d: Draft, m: Partial<Record<keyof DraftMeta, unknown>>) {
+  const meta = m as Partial<DraftMeta>;
+  if (meta.kind && !OUTGOING_KINDS.includes(meta.kind)) throw new OpError("Projekt to pismo ode mnie (zgłoszenie, ponaglenie, odwołanie albo pismo).");
+  if (meta.senderId) checkPerson(db, meta.senderId);
+  if (meta.kind !== undefined) d.kind = meta.kind || undefined;
+  if (meta.addressee !== undefined) d.addressee = meta.addressee || undefined;
+  if (meta.authority !== undefined) d.authority = meta.authority?.trim() || undefined;
+  if (d.addressee !== undefined && d.addressee !== "external") d.authority = undefined;
+  if (d.authority) d.addressee = "external";
+  if (meta.senderId !== undefined) d.senderId = meta.senderId || undefined;
+  if (meta.files?.length) d.files = [...(d.files ?? []), ...meta.files];
+}
+
+export function addDraft(db: Db, caseId: number, title: string, body: string, meta: DraftMeta = {}): Draft {
   const c = getCase(db, caseId);
   const d: Draft = { id: nanoid(10), at: now(), title: title.trim() || "Projekt pisma", body };
+  applyDraftMeta(db, d, meta);
   c.drafts.push(d);
   touch(db, c);
   return d;
 }
 
-export function deleteDraft(db: Db, caseId: number, draftId: string) {
+export function getDraft(c: Case, draftId: string): Draft {
+  const d = c.drafts.find((x) => x.id === draftId);
+  if (!d) throw new OpError("Nie ma takiego projektu pisma.", 404);
+  return d;
+}
+
+/** Changes a draft that has not been sent; a sent one is the record of what I wrote. */
+export function updateDraft(db: Db, caseId: number, draftId: string, patch: { title?: string; body?: string } & DraftMeta): Draft {
   const c = getCase(db, caseId);
+  const d = getDraft(c, draftId);
+  if (d.sentAt) throw new OpError("To pismo zostało już wysłane – zapisz nowy projekt.");
+  if (patch.title !== undefined) d.title = patch.title.trim() || d.title;
+  if (patch.body !== undefined) {
+    if (!patch.body.trim()) throw new OpError("Pismo nie może być puste.");
+    d.body = patch.body;
+  }
+  applyDraftMeta(db, d, patch);
+  d.editedAt = now();
+  touch(db, c);
+  return d;
+}
+
+/** Takes a file off a draft that has not been sent. */
+export function removeDraftFile(db: Db, caseId: number, draftId: string, fileId: string): FileRef {
+  const c = getCase(db, caseId);
+  const d = getDraft(c, draftId);
+  const f = d.files?.find((x) => x.id === fileId);
+  if (!f) throw new OpError("Nie ma takiego pliku.", 404);
+  if (d.sentAt) throw new OpError("To pismo zostało już wysłane.");
+  d.files = d.files!.filter((x) => x.id !== fileId);
+  touch(db, c);
+  return f;
+}
+
+/** Removes a draft; returns its files (the letter sent from it may still use them). */
+export function deleteDraft(db: Db, caseId: number, draftId: string): FileRef[] {
+  const c = getCase(db, caseId);
+  const files = c.drafts.find((d) => d.id === draftId)?.files ?? [];
   c.drafts = c.drafts.filter((d) => d.id !== draftId);
   for (const e of c.events) if (e.draftId === draftId) e.draftId = undefined;
   touch(db, c);
+  return files;
+}
+
+/** A new case together with its first letter, ready to send. */
+export function startCase(db: Db, input: CaseInput & { draft: { title: string; body: string } & DraftMeta }): { case: Case; draft: Draft } {
+  const c = createCase(db, input);
+  const { title, body, ...meta } = input.draft;
+  return { case: c, draft: addDraft(db, c.id, title, body, { kind: "submitted", ...meta }) };
 }
 
 /**
@@ -600,13 +788,22 @@ export function deleteDraft(db: Db, caseId: number, draftId: string) {
  */
 export function sendDraft(db: Db, caseId: number, draftId: string, input: Omit<EventInput, "kind"> & { kind?: EventKind }): { event: CaseEvent; deadline?: Deadline } {
   const c = getCase(db, caseId);
-  const draft = c.drafts.find((d) => d.id === draftId);
-  if (!draft) throw new OpError("Nie ma takiego projektu pisma.", 404);
+  const draft = getDraft(c, draftId);
   if (draft.sentAt) throw new OpError(`Projekt „${draft.title}” jest już oznaczony jako wysłany ${draft.sentAt}.`);
-  const kind = input.kind ?? "letter";
+  const kind = input.kind ?? draft.kind ?? "letter";
   if (!OUTGOING_KINDS.includes(kind)) throw new OpError("Wysłany projekt to pismo ode mnie (zgłoszenie, ponaglenie, odwołanie albo pismo).");
-  const res = addEvent(db, caseId, { ...input, kind, title: input.title?.trim() || draft.title });
+  const authority = input.authority ?? (input.addressee ? undefined : draft.authority);
+  const res = addEvent(db, caseId, {
+    ...input,
+    kind,
+    title: input.title?.trim() || draft.title,
+    addressee: input.addressee ?? draft.addressee,
+    authority,
+    senderId: input.senderId ?? draft.senderId,
+    files: [...(draft.files ?? []).map((f) => ({ ...f })), ...(input.files ?? [])],
+  });
   res.event.draftId = draft.id;
+  draft.body = draft.body.replaceAll("{data}", formatLong(input.date));
   draft.sentAt = res.event.date;
   draft.sentEventId = res.event.id;
   return res;
@@ -646,6 +843,33 @@ export function addRules(db: Db, input: RulesInput): RulesDoc {
   return doc;
 }
 
+export interface LawInput {
+  title: string;
+  sections: RulesSection[];
+  law: LawInfo;
+}
+
+/** Saves an act from the Sejm's API. The same act again: newer articles replace the stored ones, the others stay. */
+export function saveLaw(db: Db, input: LawInput): RulesDoc {
+  if (!input.sections.length) throw new OpError("Nie znaleziono wskazanych artykułów.");
+  const old = db.rules.find((r) => r.law?.act === input.law.act && !r.supersededBy);
+  if (!old) {
+    const doc: RulesDoc = { id: nanoid(10), title: input.title, kind: "law", importedAt: now(), sections: input.sections, law: input.law };
+    db.rules.push(doc);
+    touch(db);
+    return doc;
+  }
+  // Articles of an older consolidated text are not mixed with a newer one.
+  const fresh = new Set(input.sections.map((s) => canonRef(s.ref)));
+  const kept = old.law!.text === input.law.text ? old.sections.filter((s) => !fresh.has(canonRef(s.ref))) : [];
+  old.sections = [...kept, ...input.sections].sort((a, b) => canonRef(a.ref).localeCompare(canonRef(b.ref), "pl", { numeric: true }));
+  old.law = { ...input.law, partial: input.law.partial && (kept.length ? old.law!.partial : true) ? true : undefined };
+  old.title = input.title;
+  old.importedAt = now();
+  touch(db);
+  return old;
+}
+
 export function deleteRules(db: Db, id: string): RulesDoc {
   const doc = db.rules.find((r) => r.id === id);
   if (!doc) throw new OpError("Nie ma takiego dokumentu.", 404);
@@ -664,12 +888,55 @@ export function setDeadlineRule(db: Db, category: Category, days: number | null,
   touch(db);
 }
 
+type OrganRuleInput = { months?: number; days?: number; source: string } | null;
+
+function ruleCount(r: NonNullable<OrganRuleInput>, what: string): Count & { source: string } {
+  const c = countOf(r as DeadlineInput);
+  if (!c || (!c.days && !c.months)) throw new OpError(`${what}: podaj liczbę dni lub miesięcy.`);
+  if (!r.source?.trim()) throw new OpError(`${what}: podaj paragraf, z którego wynika termin.`);
+  return { ...c, source: r.source.trim() };
+}
+
+/** Deadlines of an organ from the statute; undefined leaves a part as it is, null clears it. */
+export function setOrganRule(db: Db, organ: Organ, patch: { reply?: OrganRuleInput; appeal?: OrganRuleInput }): OrganRule {
+  if (!["board", "council", "assembly"].includes(organ)) throw new OpError("Nieznany organ.");
+  const r: OrganRule = { ...(db.organRules.find((x) => x.organ === organ) ?? { organ }) };
+  delete r.demo;
+  if (patch.reply !== undefined) r.reply = patch.reply ? ruleCount(patch.reply, "Czas na odpowiedź") : undefined;
+  if (patch.appeal !== undefined) r.appeal = patch.appeal ? ruleCount(patch.appeal, "Czas na odwołanie") : undefined;
+  db.organRules = db.organRules.filter((x) => x.organ !== organ);
+  if (r.reply || r.appeal) db.organRules.push(r);
+  touch(db);
+  return r;
+}
+
+/** Formal requirements of a category; without any, the rule is removed. */
+export function setFilingRule(db: Db, rule: FilingRule) {
+  db.filingRules = db.filingRules.filter((x) => x.category !== rule.category);
+  const form = rule.form?.trim() || undefined;
+  if (rule.memberOnly || form) {
+    if (!rule.source?.trim()) throw new OpError("Podaj paragraf, z którego wynika wymóg.");
+    db.filingRules.push({ category: rule.category, memberOnly: rule.memberOnly || undefined, form, source: rule.source.trim() });
+  }
+  touch(db);
+}
+
+export function saveCoop(db: Db, input: Coop): Coop | undefined {
+  const t = (s?: string) => s?.trim() || undefined;
+  db.coop = t(input.name)
+    ? { name: input.name.trim(), address: t(input.address), adminName: t(input.adminName), adminAddress: t(input.adminAddress), city: t(input.city) }
+    : undefined;
+  touch(db);
+  return db.coop;
+}
+
 export interface PersonInput {
   name?: string;
   role?: PersonRole;
   /** null clears it. */
   proxyFor?: string | null;
   proxyScope?: string | null;
+  address?: string | null;
   note?: string | null;
 }
 
@@ -693,6 +960,7 @@ export function savePerson(db: Db, input: PersonInput & { id?: string }): Person
     p.proxyFor = input.proxyFor || undefined;
   }
   if (input.proxyScope !== undefined) p.proxyScope = input.proxyScope?.trim() || undefined;
+  if (input.address !== undefined) p.address = input.address?.trim() || undefined;
   if (input.note !== undefined) p.note = input.note?.trim() || undefined;
   if (p.role !== "proxy") {
     p.proxyFor = undefined;
@@ -708,7 +976,7 @@ export function deletePerson(db: Db, id: string): Person {
   if (!p) throw new OpError(`Nie ma osoby ${id}.`, 404);
   db.people = db.people.filter((x) => x.id !== id);
   for (const o of db.people) if (o.proxyFor === id) o.proxyFor = undefined;
-  for (const c of db.cases) for (const e of c.events) if (e.senderId === id) e.senderId = undefined;
+  for (const c of db.cases) for (const e of [...c.events, ...c.drafts]) if (e.senderId === id) e.senderId = undefined;
   touch(db);
   return p;
 }
