@@ -11,18 +11,25 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { formatDate, plDays, today } from "../lib/dates";
+import { checkCitations, CITATION_LABEL } from "../lib/citations";
+import { formatDate, plCount, plDays, today } from "../lib/dates";
 import { caseLine, caseText, personText } from "../lib/format";
+import { LAWS } from "../lib/laws";
+import { firstLetter, replyLetter, suggestedVariants, VARIANT_LABEL, type LetterVariant } from "../lib/letters";
 import * as ops from "../lib/ops";
+import { presend } from "../lib/presend";
 import { reportMarkdown } from "../lib/report";
-import { searchRules } from "../lib/rules";
+import { canonRef, searchRules } from "../lib/rules";
 import { stats } from "../lib/stats";
 import { mutate, readDb, dataDir } from "../lib/server/db";
 import { deleteStored, mimeOf, readStored, storeFromPath } from "../lib/server/files";
+import { parseEml } from "../lib/server/eml";
+import { importLaw } from "../lib/server/lawFetch";
 import { parseMsg, msgText } from "../lib/server/msg";
 import { imageForClaude, pdfPageImages, pdfText, type PageImage } from "../lib/server/pdf";
-import { caseRank, caseStatus, promiseMoves } from "../lib/status";
-import { CATEGORIES, CATEGORY_LABEL, EVENT_KINDS, ROLE_LABEL, RULES_KIND_LABEL, SIGNER_LABEL, type FileRef } from "../lib/types";
+import { caseRank, caseStatus, promiseMoves, type CaseStatus } from "../lib/status";
+import { guessTopic, topicBasis, topicByKey, TOPICS } from "../lib/topics";
+import { ADDRESSEE_LABEL, ADDRESSEES, CATEGORIES, CATEGORY_LABEL, DECISION_LABEL, EVENT_KINDS, ROLE_LABEL, RULES_KIND_LABEL, SIGNER_LABEL, type Case, type Db, type Draft, type FileRef } from "../lib/types";
 
 const INSTRUCTIONS = `Cerber pilnuje spraw, które użytkownik (lokator) zgłasza do swojej spółdzielni mieszkaniowej.
 Każda sprawa ma etap (szkic → czeka na odpowiedź → odpowiedź → eskalacja → zamknięta), oś czasu zdarzeń
@@ -31,7 +38,14 @@ Użytkownik ogląda tablicę na żywo (http://127.0.0.1:3200), więc zmieniaj da
 
 Jak pracować:
 - Zacznij od get_overview: co jest po terminie, co się zbliża, co czeka na analizę, gdzie brakuje terminu.
-- Nowe pismo użytkownika: add_event (kind submitted / reminder / appeal / letter, data DORĘCZENIA lub złożenia, sposób).
+- „Co nowego?”: get_overview, potem przygotuj brakujące projekty: dla każdej sprawy z listy „Do przygotowania” wywołaj
+  suggest_reply, popraw tekst i zapisz save_draft. Odpowiedzi do analizy przeczytaj i zapisz save_analysis. Na koniec
+  krótkie podsumowanie: co wysłać dziś, co czeka, czego brakuje. Niczego nie wysyłaj za użytkownika.
+- Nowy problem (opis, zdjęcia): start_case – rozpozna temat, dobierze adresata, żądania i przepisy z bazy i zapisze sprawę
+  z projektem pisma. Przy zagrożeniu dla ludzi (prąd, gaz) powiedz najpierw, żeby zadzwonić (112, gaz 992).
+- Pismo, które użytkownik JUŻ wysłał: add_event (kind submitted / reminder / appeal / letter, data DORĘCZENIA lub złożenia, sposób).
+  Podaj addressee: admin / board / council / assembly / external (z authority). Odwołania i skargi do Rady Nadzorczej
+  mają własny termin (set_organ_rule), nie termin kategorii.
   Termin odpowiedzi: jeśli kategoria ma regułę z regulaminu, zostanie użyta sama. Jeśli nie – poszukaj w regulaminie
   (search_rules) i podaj reply_deadline z paragrafem jako source; gdy regulamin nic nie mówi, ZAPYTAJ użytkownika
   i ustaw termin z basis "manual". Nigdy nie zakładaj domyślnej liczby dni.
@@ -42,11 +56,19 @@ Jak pracować:
   • zobowiązania spółdzielni z datami (commitments) i terminy użytkownika, np. na odwołanie (my_deadlines),
   • sugerowany następny krok (next_step).
   Cytuj tylko to, co jest w dokumentach. Datę lub kwotę, której nie da się odczytać, nazwij nieczytelną – nie zgaduj.
-- Po terminie: zaproponuj ponaglenie (save_draft), dalej odwołanie do organu wskazanego w statucie (zwykle Rada Nadzorcza).
+  Dla punktów bez odpowiedzi dodaj reply (gotowy akapit do następnego pisma) i basis (przepis sprawdzony w bazie),
+  a w decision – czy to odmowa: od odmowy organu Cerber sam policzy termin odwołania z set_organ_rule.
+- Pismo wstępne („sprawa w toku”, „zlecono ekspertyzę”) nie spełnia terminu: add_event z answers=[].
+- Po terminie: suggest_reply daje gotowy tekst (ponaglenie, odpowiedź na punkty, odwołanie, skarga); dopracuj go i zapisz
+  save_draft. Drabina: Administracja → Zarząd → Rada Nadzorcza → Walne Zgromadzenie; po zignorowanym ponagleniu skarga
+  do Rady, nie kolejne ponaglenie. Organ zewnętrzny (nadzór budowlany, urząd miasta), gdy sprawa mu podlega.
+- W pismach powołuj tylko przepisy, które są w bazie (search_rules, import_law). save_draft sprawdza cytowania: popraw
+  te, których nie potwierdził. Sprawdza numery, nie sens – sens porównaj sam z treścią przepisu. Bez emoji i bez
+  prywatnych uwag użytkownika w treści pisma.
   Projekty pism zapisuj save_draft – użytkownik sam je wysyła. Gdy powie, że wysłał, zapisz to send_draft.
 - Odpowiedź w terminie, ale niepełna (większość punktów bez odpowiedzi) albo sprawa bez ruchu i bez terminu:
   get_overview pokaże je osobno – zaproponuj ponaglenie o brakujące punkty albo zapytaj, czy zamknąć sprawę.
-- E-maile Outlooka (.msg) read_document czyta same: nagłówki (od, do, DW, data wysłania), treść i załączniki.
+- E-maile (.msg, .eml) read_document czyta same: nagłówki (od, do, DW, data wysłania), treść i załączniki.
   Datę zdarzenia sprawdzaj z nagłówka „Data”.
 - Daty pisma: date to data złożenia / doręczenia (od niej liczy się termin) albo otrzymania odpowiedzi. Data na piśmie
   spółdzielni („pismo z 11.09”) to letter_date; data, którą spółdzielnia nadała pismu użytkownika („Pana pismo z 08.09”),
@@ -94,6 +116,7 @@ const category = z.enum(CATEGORIES as [string, ...string[]]).describe(
 );
 const deadlineInput = z
   .object({
+    months: z.number().int().positive().optional().describe("Liczba miesięcy (przed dniami), np. 3 miesiące + 14 dni"),
     days: z.number().int().positive().optional().describe("Liczba dni od daty zdarzenia (kalendarzowych; koniec w sobotę/święto przesuwa się na następny dzień roboczy)"),
     due: date.optional().describe("Albo konkretna data"),
     basis: z.enum(["rules", "law", "letter", "manual"]).describe("rules = regulamin/statut, law = ustawa, letter = z pisma, manual = podany przez użytkownika"),
@@ -107,10 +130,20 @@ const letterFields = {
   registered_date: date.optional().describe("Pismo użytkownika: data, którą nadała mu spółdzielnia (rejestracja), gdy inna niż jego"),
   date_approx: z.boolean().optional().describe("Data niepewna, np. pisma brak, a datę znamy z odpowiedzi"),
   sender_id: z.string().optional().describe("Pismo użytkownika: kto je wysłał (id osoby z get_people)"),
+  addressee: z.enum(ADDRESSEES as [string, ...string[]]).optional().describe(`Pismo użytkownika: do kogo. ${Object.entries(ADDRESSEE_LABEL).map(([k, v]) => `${k} = ${v}`).join("; ")}`),
+  authority: z.string().optional().describe("Organ spoza spółdzielni (adresat pisma albo nadawca odpowiedzi), np. „Urząd miasta, wydział środowiska”"),
 };
+type LetterFields = { letter_date?: string; registered_date?: string; date_approx?: boolean; sender_id?: string; addressee?: string; authority?: string };
 
-function letterInput(a: { letter_date?: string; registered_date?: string; date_approx?: boolean; sender_id?: string }) {
-  return { letterDate: a.letter_date, registeredDate: a.registered_date, dateApprox: a.date_approx, senderId: a.sender_id };
+function letterInput(a: LetterFields) {
+  return {
+    letterDate: a.letter_date,
+    registeredDate: a.registered_date,
+    dateApprox: a.date_approx,
+    senderId: a.sender_id,
+    addressee: a.addressee as ops.EventInput["addressee"],
+    authority: a.authority,
+  };
 }
 
 /** Deletes stored files that nothing uses any more (after a letter was linked or removed). */
@@ -124,6 +157,9 @@ async function storePaths(paths: string[] | undefined): Promise<FileRef[]> {
   return out;
 }
 
+/** The case waits for a letter from me and there is no draft of it yet. */
+const needsLetter = (s: CaseStatus) => !s.unsent.length && (s.flags.includes("overdue") || s.flags.includes("incomplete") || s.open.some((x) => x.deadline.appeal));
+
 tool("get_overview", "Przegląd: sprawy po terminie, zbliżające się terminy, odpowiedzi do analizy, sprawy bez terminu.", {}, async () => {
   const db = await readDb();
   const t = today();
@@ -134,14 +170,17 @@ tool("get_overview", "Przegląd: sprawy po terminie, zbliżające się terminy, 
     const g = rows.filter((r) => pick(r.s));
     if (g.length) lines.push(`## ${title}`, ...g.map((r) => `- ${caseLine(r.c, t)}`), "");
   };
+  const urgent = rows.filter((r) => r.c.urgent);
+  if (urgent.length) lines.push("## 🔴 Pilne (zagrożenie)", ...urgent.map((r) => `- ${caseLine(r.c, t)}`), "");
   group("⚠ Po terminie", (s) => s.flags.includes("overdue") || s.flags.includes("my-overdue"));
   group("📥 Odpowiedzi do analizy", (s) => s.flags.includes("to-analyze"));
   group("❔ Czekają bez terminu", (s) => s.flags.includes("no-deadline"));
   group("✉ Projekty pism do wysłania", (s) => s.flags.includes("draft-unsent"));
-  group("½ Niepełne odpowiedzi (nic dalej nie zaplanowano)", (s) => s.flags.includes("incomplete"));
+  group("✍ Do przygotowania (brak projektu – suggest_reply)", needsLetter);
+  group("½ Niepełne odpowiedzi", (s) => s.flags.includes("incomplete"));
   group("💤 Bez następnego kroku", (s) => s.flags.includes("stalled"));
   group("⏳ Terminy w ciągu 7 dni", (s) => s.flags.includes("soon") || s.flags.includes("my-soon"));
-  const rest = rows.filter((r) => !r.s.flags.length);
+  const rest = rows.filter((r) => !r.s.flags.length && !r.c.urgent);
   if (rest.length) lines.push("## Pozostałe", ...rest.map((r) => `- ${caseLine(r.c, t)}`), "");
   const st = stats(db, t).total;
   if (st.letters)
@@ -154,6 +193,8 @@ tool("get_overview", "Przegląd: sprawy po terminie, zbliżające się terminy, 
   lines.push(
     `Regulaminy: ${db.rules.filter((r) => !r.supersededBy).map((r) => r.title).join(", ") || "brak – poproś użytkownika o statut i regulaminy (import_rules)"}.`,
     `Reguły terminów: ${db.deadlineRules.map((r) => `${CATEGORY_LABEL[r.category]} ${plDays(r.days)} (${r.source})`).join("; ") || "brak"}.`,
+    `Odwołania: ${db.organRules.map((r) => [r.reply && `${ADDRESSEE_LABEL[r.organ]} rozpatruje w ${plCount(r.reply)} (${r.reply.source})`, r.appeal && `na odwołanie od decyzji (${ADDRESSEE_LABEL[r.organ]}) jest ${plCount(r.appeal)} (${r.appeal.source})`].filter(Boolean).join("; ")).join("; ") || "brak reguł – sprawdź w statucie i zapisz set_organ_rule"}.`,
+    ...(LAWS.every((l) => db.rules.some((r) => r.law?.act === l.act)) ? [] : [`Ustawy do pobrania (import_law): ${LAWS.filter((l) => !db.rules.some((r) => r.law?.act === l.act)).map((l) => `${l.key} = ${l.title}`).join("; ")}.`]),
     `Dane: ${dataDir()}`,
   );
   return text(lines.join("\n"));
@@ -191,6 +232,7 @@ tool(
     description: z.string().optional(),
     stage: z.enum(["draft", "waiting", "answered", "escalated", "closed"]).optional(),
     outcome: z.enum(["resolved", "partly", "refused", "withdrawn"]).optional(),
+    urgent: z.boolean().optional().describe("Zagrożenie dla ludzi lub mienia – sprawa na górze listy"),
   },
   async ({ case_id, ...patch }) => {
     const c = await mutate((db) => ops.updateCase(db, case_id, patch as ops.CasePatch));
@@ -213,14 +255,15 @@ tool(
     files: z.array(z.string()).optional().describe("Pełne ścieżki plików na dysku użytkownika (skany, PDF, zdjęcia, e-maile .msg)"),
     reply_deadline: deadlineInput.optional(),
     no_deadline: z.boolean().optional().describe("true: pismo bez terminu odpowiedzi (nie używaj reguły kategorii)"),
+    answers: z.array(z.string()).optional().describe("Odpowiedź: id terminów, które naprawdę spełnia. Domyślnie wszystkie otwarte dla pism nie nowszych niż ona; [] = pismo wstępne, nic nie spełnia"),
   },
-  async ({ case_id, files, reply_deadline, no_deadline, letter_date, registered_date, date_approx, sender_id, ...rest }) => {
+  async ({ case_id, files, reply_deadline, no_deadline, letter_date, registered_date, date_approx, sender_id, addressee, authority, ...rest }) => {
     const refs = await storePaths(files);
     try {
       const { event, deadline } = await mutate((db) =>
         ops.addEvent(db, case_id, {
           ...(rest as Omit<ops.EventInput, "files" | "replyDeadline">),
-          ...letterInput({ letter_date, registered_date, date_approx, sender_id }),
+          ...letterInput({ letter_date, registered_date, date_approx, sender_id, addressee, authority }),
           files: refs,
           replyDeadline: no_deadline ? null : (reply_deadline as ops.DeadlineInput | undefined),
         }),
@@ -229,7 +272,13 @@ tool(
       if (refs.length) lines.push(`Pliki: ${refs.map((f) => `${f.name} [${f.id}]`).join(", ")}`);
       if (deadline) lines.push(`Termin odpowiedzi: ${formatDate(deadline.due)} [${deadline.id}] (${deadline.source ?? deadline.basis}).`);
       else if (["submitted", "reminder", "appeal", "letter"].includes(event.kind) && !no_deadline)
-        lines.push("Brak terminu odpowiedzi: kategoria nie ma reguły z regulaminu. Sprawdź search_rules albo zapytaj użytkownika i ustaw set_deadline.");
+        lines.push("Brak terminu odpowiedzi: nie ma reguły dla tej kategorii i adresata. Sprawdź search_rules albo zapytaj użytkownika i ustaw set_deadline (dla Rady Nadzorczej i Walnego na stałe: set_organ_rule).");
+      if (event.kind === "response") {
+        const c = ops.getCase(await readDb(), case_id);
+        const met = c.deadlines.filter((d) => d.doneEventId === event.id);
+        const left = c.deadlines.filter((d) => d.party === "coop" && d.type === "reply" && !d.doneAt && !d.dropped);
+        lines.push(`Spełnione terminy: ${met.map((d) => `${d.label} [${d.id}]`).join("; ") || "żaden"}.${left.length ? ` Nadal otwarte: ${left.map((d) => `${d.label}, do ${formatDate(d.due)} [${d.id}]`).join("; ")}.` : ""}`);
+      }
       if (event.kind === "response" && refs.length) lines.push(`Teraz przeczytaj skan: read_document(case_id=${case_id}, event_id="${event.id}").`);
       return text(lines.join("\n"));
     } catch (err) {
@@ -254,8 +303,11 @@ tool(
     registered_date: z.union([date, z.literal("")]).optional().describe("Data, którą spółdzielnia nadała pismu użytkownika"),
     date_approx: z.boolean().optional(),
     sender_id: z.string().optional().describe("id osoby; \"\" usuwa nadawcę"),
+    addressee: z.enum(ADDRESSEES as [string, ...string[]]).optional(),
+    authority: z.string().optional().describe("Organ spoza spółdzielni; \"\" czyści"),
+    accepted: z.boolean().optional().describe("true: użytkownik zostawia niepełną odpowiedź bez reakcji (sprawa nie będzie jej wytykać)"),
   },
-  async ({ case_id, event_id, letter_date, registered_date, date_approx, sender_id, ...patch }) => {
+  async ({ case_id, event_id, letter_date, registered_date, date_approx, sender_id, authority, ...patch }) => {
     const clear = (v: string | undefined) => (v === undefined ? undefined : v || null);
     const e = await mutate((db) =>
       ops.updateEvent(db, case_id, event_id, {
@@ -264,9 +316,13 @@ tool(
         registeredDate: clear(registered_date),
         dateApprox: date_approx,
         senderId: clear(sender_id),
+        authority: clear(authority),
       }),
     );
-    return text(`Zapisano zdarzenie ${e.id}: ${e.date} ${e.title}.`);
+    // A corrected date moves the deadlines counted from it.
+    const c = ops.getCase(await readDb(), case_id);
+    const from = c.deadlines.filter((d) => d.fromEventId === e.id);
+    return text(`Zapisano zdarzenie ${e.id}: ${e.date} ${e.title}.${from.length ? ` Terminy liczone od niego: ${from.map((d) => `${d.label} – ${formatDate(d.due)} [${d.id}]`).join("; ")}.` : ""}`);
   },
 );
 
@@ -357,10 +413,11 @@ const MIN_INLINE_IMAGE = 20 * 1024;
 /** A mail shows at most this many attachments as images (a PDF counts each page). */
 const MAX_MAIL_IMAGES = 8;
 
-/** An Outlook e-mail: headers and body as text, then its attachments (for `pages`: attachment numbers). */
-async function mailContent(data: Uint8Array, pages?: number[]): Promise<Content[]> {
-  const m = parseMsg(data);
-  const out: Content[] = [{ type: "text", text: `E-mail (.msg):\n${msgText(m)}` }];
+/** A saved e-mail (.msg, .eml): headers and body as text, then its attachments (for `pages`: attachment numbers). */
+async function mailContent(data: Uint8Array, mime: string, pages?: number[]): Promise<Content[]> {
+  const eml = mime === "message/rfc822";
+  const m = eml ? parseEml(data) : parseMsg(data);
+  const out: Content[] = [{ type: "text", text: `E-mail (${eml ? ".eml" : ".msg"}):\n${msgText(m)}` }];
   const readable = m.attachments
     .map((a, i) => ({ a, n: i + 1, mime: a.mime && a.mime !== "application/octet-stream" ? a.mime : mimeOf(a.name) }))
     .filter((x) => x.a.data && (x.mime === "application/pdf" || x.mime.startsWith("image/") || x.mime.startsWith("text/")))
@@ -383,18 +440,18 @@ async function mailContent(data: Uint8Array, pages?: number[]): Promise<Content[
 }
 
 async function fileContent(data: Uint8Array, mime: string, pages?: number[]): Promise<Content[]> {
-  if (mime === "application/vnd.ms-outlook") return mailContent(data, pages);
+  if (mime === "application/vnd.ms-outlook" || mime === "message/rfc822") return mailContent(data, mime, pages);
   return pageContent(await renderFile(data, mime, pages));
 }
 
 tool(
   "read_document",
-  "Zwraca skan / dokument ze zdarzenia (obrazy stron + warstwa tekstowa; e-mail .msg: nagłówki, treść i załączniki) razem z kontekstem sprawy, do analizy. Po analizie wywołaj save_analysis.",
+  "Zwraca skan / dokument ze zdarzenia (obrazy stron + warstwa tekstowa; e-mail .msg / .eml: nagłówki, treść i załączniki) razem z kontekstem sprawy, do analizy. Po analizie wywołaj save_analysis.",
   {
     case_id: z.number().int(),
     event_id: z.string(),
     file_id: z.string().optional().describe("Domyślnie wszystkie pliki zdarzenia"),
-    pages: z.array(z.number().int()).optional().describe("Strony PDF (domyślnie pierwsze 10); dla e-maila .msg – numery załączników"),
+    pages: z.array(z.number().int()).optional().describe("Strony PDF (domyślnie pierwsze 10); dla e-maila – numery załączników"),
   },
   async ({ case_id, event_id, file_id, pages }) => {
     const db = await readDb();
@@ -438,7 +495,15 @@ tool(
     event_id: z.string(),
     summary: z.string().describe("2–4 zdania: co spółdzielnia odpowiada i jak to ocenić"),
     points: z
-      .array(z.object({ point: z.string(), answered: z.enum(["yes", "partly", "no"]), note: z.string().optional() }))
+      .array(
+        z.object({
+          point: z.string(),
+          answered: z.enum(["yes", "partly", "no"]),
+          note: z.string().optional().describe("Uwaga dla użytkownika – nie trafia do pism"),
+          reply: z.string().optional().describe("Gotowy akapit do następnego pisma użytkownika o tym punkcie; trafi do niego dosłownie"),
+          basis: z.string().optional().describe("Przepis na poparcie, sprawdzony w bazie, np. „art. 8¹ ust. 1 ustawy o spółdzielniach mieszkaniowych”"),
+        }),
+      )
       .optional()
       .describe("Punkty pisma użytkownika i czy odpowiedź je załatwia"),
     issues: z.array(z.object({ text: z.string(), source: z.string().optional() })).optional().describe("Zastrzeżenia, z paragrafem źródła"),
@@ -451,6 +516,7 @@ tool(
       })
       .optional()
       .describe("Forma odpowiedzi – tylko to, co widać na piśmie; pomiń, czego nie da się ustalić"),
+    decision: z.enum(["granted", "partly", "refused", "none"]).optional().describe(`Czy pismo rozstrzyga o żądaniu: ${Object.entries(DECISION_LABEL).map(([k, v]) => `${k} = ${v}`).join("; ")}`),
     next_step: z.string().optional(),
     commitments: z
       .array(
@@ -475,6 +541,14 @@ tool(
       }),
     );
     const parts = ["Zapisano analizę."];
+    if (rest.decision === "refused" || rest.decision === "partly") {
+      const signer = formal?.signer;
+      if (signer === "admin" || signer === "other") parts.push("To nie jest stanowisko organu: termin na odwołanie nie biegnie. Zaproponuj wniosek o stanowisko Zarządu (suggest_reply variant board).");
+      else if ((signer === "board" || signer === "council") && !added.some((d) => d.appeal)) {
+        const c = ops.getCase(await readDb(), case_id);
+        if (!c.deadlines.some((d) => d.appeal && d.fromEventId === event_id)) parts.push("Odmowa organu, a czasu na odwołanie nie zapisano: znajdź go w statucie i zapisz set_organ_rule, potem ponów save_analysis.");
+      }
+    }
     if (added.length) parts.push(`Nowe terminy: ${added.map((d) => `${d.label} – ${formatDate(d.due)}`).join("; ")}.`);
     if (moved.length) parts.push(`Przesunięte obietnice: ${moved.map((d) => `${d.label} – ${promiseMoves(d).dates.map(formatDate).join(" → ")}`).join("; ")}.`);
     return text(parts.join(" "));
@@ -490,7 +564,9 @@ tool(
     party: z.enum(["coop", "me"]).optional().describe("coop = spółdzielnia, me = użytkownik (przy dodawaniu wymagane)"),
     type: z.enum(["reply", "task"]).optional().describe("reply = odpowiedź na pismo (spełnia ją następna odpowiedź spółdzielni)"),
     label: z.string().optional(),
+    months: z.number().int().positive().optional().describe("Miesiące, liczone przed dniami"),
     days: z.number().int().positive().optional(),
+    appeal: z.boolean().optional().describe("Termin użytkownika na odwołanie – spełni go pismo rodzaju appeal"),
     from: date.optional().describe("Początek liczenia dla days (domyślnie data from_event_id albo dziś)"),
     from_event_id: z.string().optional(),
     due: date.optional(),
@@ -525,19 +601,154 @@ tool(
     }
     if (!a.party || !a.label || !a.basis) throw new Error("Nowy termin wymaga party, label i basis.");
     const d = await mutate((db) =>
-      ops.addDeadline(db, a.case_id, { party: a.party!, type: a.type, label: a.label!, days: a.days, due: a.due, from: a.from, fromEventId: a.from_event_id, basis: a.basis!, source: a.source }, t),
+      ops.addDeadline(db, a.case_id, { party: a.party!, type: a.type, label: a.label!, days: a.days, months: a.months, appeal: a.appeal, due: a.due, from: a.from, fromEventId: a.from_event_id, basis: a.basis!, source: a.source }, t),
     );
     return text(`Dodano termin ${d.id}: ${d.label} – ${formatDate(d.due)}.`);
   },
 );
 
+/** What is wrong with a saved draft, for Claude to correct at once. */
+function draftReport(db: Db, c: Case, d: Draft): string {
+  const todo = presend(db, c, d, today()).filter((x) => x.level !== "ok");
+  return todo.length ? `Do sprawdzenia:\n${todo.map((x) => `- ${x.level === "bad" ? "✗" : "!"} ${x.text}`).join("\n")}` : "Kontrola przed wysłaniem: bez uwag.";
+}
+
+const draftFields = {
+  kind: z.enum(["submitted", "reminder", "appeal", "letter"]).optional().describe("Czym będzie po wysłaniu: zgłoszenie, ponaglenie, odwołanie lub skarga do organu, inne pismo"),
+  addressee: letterFields.addressee,
+  authority: letterFields.authority,
+  sender_id: letterFields.sender_id,
+  files: z.array(z.string()).optional().describe("Pełne ścieżki załączników (zdjęcia, skany) – zostaną skopiowane"),
+};
+type DraftFields = { kind?: string; addressee?: string; authority?: string; sender_id?: string };
+const draftMeta = (a: DraftFields, files: FileRef[]) => ({ kind: a.kind, addressee: a.addressee, authority: a.authority, senderId: a.sender_id, files: files.length ? files : undefined }) as ops.DraftMeta;
+
+tool("get_draft", "Pełna treść projektu pisma, z załącznikami i kontrolą przed wysłaniem.", { case_id: z.number().int(), draft_id: z.string() }, async ({ case_id, draft_id }) => {
+  const db = await readDb();
+  const c = ops.getCase(db, case_id);
+  const d = ops.getDraft(c, draft_id);
+  const to = d.authority ?? (d.addressee && ADDRESSEE_LABEL[d.addressee]);
+  return text(
+    `# ${d.title} [${d.id}]${d.sentAt ? ` – wysłany ${d.sentAt}` : " – niewysłany"}${to ? `\nAdresat: ${to}` : ""}${d.files?.length ? `\nPliki: ${d.files.map((f) => f.name).join(", ")}` : ""}\n\n${d.body}${d.sentAt ? "" : `\n\n---\n${draftReport(db, c, d)}`}`,
+  );
+});
+
+tool(
+  "suggest_reply",
+  "Układa pismo z danych sprawy: ponaglenie, odpowiedź na pominięte punkty (z akapitami reply z analizy), wniosek o stanowisko Zarządu, odwołanie lub skargę do Rady Nadzorczej, odwołanie do Walnego albo zawiadomienie organu zewnętrznego. Nie zapisuje – dopracuj tekst i zapisz save_draft.",
+  {
+    case_id: z.number().int(),
+    variant: z.enum(Object.keys(VARIANT_LABEL) as [string, ...string[]]).optional().describe(`Domyślnie najlepszy dla stanu sprawy. ${Object.entries(VARIANT_LABEL).map(([k, v]) => `${k} = ${v}`).join("; ")}`),
+    sender_id: z.string().optional(),
+    days: z.number().int().positive().optional().describe("Termin, który użytkownik sam wyznacza w piśmie – tylko gdy go podał"),
+    authority: z.string().optional().describe("Dla outside: nazwa organu"),
+  },
+  async ({ case_id, variant, sender_id, days, authority }) => {
+    const db = await readDb();
+    const c = ops.getCase(db, case_id);
+    const options = suggestedVariants(c, today());
+    const v = (variant ?? options[0] ?? "reminder") as LetterVariant;
+    const l = replyLetter(db, c, today(), { variant: v, senderId: sender_id, days, authority });
+    const meta = [`kind=${l.kind}`, `addressee=${l.addressee}`, l.authority && `authority=„${l.authority}”`, l.senderId && `sender_id=${l.senderId}`].filter(Boolean).join(", ");
+    return text(
+      `${options.length ? "" : "Na odpowiedź na ostatnie pismo jest jeszcze czas – nowe pismo zwykle nie jest teraz potrzebne.\n"}Wariant: ${VARIANT_LABEL[v]}. Inne pasujące: ${options.filter((x) => x !== v).join(", ") || "brak"}.\nTytuł: ${l.title}\nDo save_draft: ${meta}\n\n${l.body}\n\n---\nUzupełnij [pola w nawiasach], dopisz argumenty z dokumentów sprawy i sprawdzone przepisy, potem zapisz save_draft.`,
+    );
+  },
+);
+
+tool(
+  "check_citations",
+  "Sprawdza, czy przepisy powołane w tekście (piśmie użytkownika albo odpowiedzi spółdzielni) istnieją w bazie, i zwraca ich treść. Porównuje numery, nie sens – sens oceń sam.",
+  { text: z.string() },
+  async ({ text: body }) => {
+    const found = checkCitations(body, (await readDb()).rules);
+    return text(found.map((c) => `### ${c.status === "ok" ? "✓" : "✗"} ${c.raw}${c.docTitle ? ` · ${c.docTitle}` : ""} – ${CITATION_LABEL[c.status]}${c.text ? `\n${c.text}` : ""}`).join("\n\n") || "Tekst nie powołuje żadnego przepisu.");
+  },
+);
+
+tool(
+  "start_case",
+  "Nowy problem do zgłoszenia: zakłada sprawę i układa pierwsze pismo – adresat, ponumerowane żądania, przepisy znalezione w bazie, miejsce na dane. Zdjęcia (files) dołącza do projektu. Własną treść podaj w body.",
+  {
+    title: z.string(),
+    facts: z.string().describe("Co się dzieje, gdzie, od kiedy – słowami użytkownika, tylko to, co podał; trafi do pisma"),
+    topic: z.enum(TOPICS.map((t) => t.key) as [string, ...string[]]).optional().describe(`Domyślnie rozpoznany z opisu. ${TOPICS.map((t) => `${t.key} = ${t.label}`).join("; ")}`),
+    category: category.optional(),
+    urgent: z.boolean().optional().describe("Domyślnie według tematu"),
+    demands: z.array(z.string()).optional().describe("Domyślnie według tematu"),
+    body: z.string().optional().describe("Gotowa treść pisma zamiast ułożonej"),
+    addressee: draftFields.addressee,
+    authority: draftFields.authority,
+    sender_id: draftFields.sender_id,
+    files: draftFields.files,
+  },
+  async (a) => {
+    const before = await readDb();
+    const topic = topicByKey(a.topic) ?? guessTopic(`${a.title} ${a.facts}`);
+    const { support, missing } = topicBasis(topic, before.rules);
+    const refs = await storePaths(a.files);
+    try {
+      const cat = (a.category ?? topic.category) as ops.CaseInput["category"];
+      const letter = firstLetter(before, {
+        title: a.title,
+        category: cat,
+        addressee: (a.addressee ?? (a.authority ? "external" : topic.addressee)) as Draft["addressee"] & string,
+        authority: a.authority,
+        senderId: a.sender_id ?? before.people.find((p) => p.role === "member")?.id,
+        facts: a.facts,
+        demands: a.demands ?? topic.demands,
+        support,
+        attachments: refs.map((f) => f.name),
+      });
+      const { case: c, draft } = await mutate((db) =>
+        ops.startCase(db, { title: a.title, category: cat, description: a.facts, urgent: a.urgent ?? topic.urgent, topic: topic.key, draft: { ...letter, body: a.body ?? letter.body, files: refs } }),
+      );
+      const db = await readDb();
+      const own = topic.search ? searchRules(db.rules.filter((r) => r.kind !== "law"), topic.search, 4) : [];
+      return text(
+        [
+          `Utworzono sprawę #${c.id} „${c.title}” (temat: ${topic.label}${c.urgent ? ", PILNE" : ""}) z projektem [${draft.id}].`,
+          missing.length ? `Przepisy tematu, których nie ma w bazie: ${missing.map((k) => `${k} (${LAWS.find((l) => l.key === k)!.title})`).join(", ")} – pobierz import_law i dopisz je.` : "",
+          own.length ? `Sprawdź też regulaminy spółdzielni: ${own.map((h) => `${h.docTitle} ${h.ref}`).join("; ")}.` : "",
+          draftReport(db, ops.getCase(db, c.id), draft),
+          "",
+          draft.body,
+        ]
+          .filter((x, i) => x || i === 4)
+          .join("\n"),
+      );
+    } catch (err) {
+      await dropFiles(refs);
+      throw err;
+    }
+  },
+);
+
 tool(
   "save_draft",
-  "Zapisuje projekt pisma (ponaglenie, odwołanie, wniosek) w sprawie – użytkownik zobaczy go w aplikacji i sam wyśle.",
-  { case_id: z.number().int(), title: z.string(), body: z.string().describe("Pełna treść pisma, gotowa do wydruku") },
-  async ({ case_id, title, body }) => {
-    const d = await mutate((db) => ops.addDraft(db, case_id, title, body));
-    return text(`Zapisano projekt „${d.title}” [${d.id}]. Gdy użytkownik go wyśle, zapisz to send_draft z datą złożenia lub doręczenia.`);
+  "Zapisuje projekt pisma w sprawie albo zmienia istniejący (draft_id) – użytkownik zobaczy go w aplikacji, wydrukuje lub pobierze i sam wyśle. Zwraca kontrolę: brakujące dane, adresat, nadawca, niepotwierdzone przepisy.",
+  {
+    case_id: z.number().int(),
+    draft_id: z.string().optional().describe("Zmiana zapisanego, jeszcze niewysłanego projektu"),
+    title: z.string().optional().describe("Wymagany przy nowym projekcie"),
+    body: z.string().optional().describe("Pełna treść pisma, gotowa do wydruku; {data} zamieni się na datę wydruku lub wysłania. Wymagana przy nowym projekcie"),
+    ...draftFields,
+  },
+  async ({ case_id, draft_id, title, body, files, ...rest }) => {
+    if (!draft_id && (!title || !body)) throw new Error("Nowy projekt wymaga title i body.");
+    const refs = await storePaths(files);
+    try {
+      const d = await mutate((db) =>
+        draft_id ? ops.updateDraft(db, case_id, draft_id, { title, body, ...draftMeta(rest, refs) }) : ops.addDraft(db, case_id, title!, body!, draftMeta(rest, refs)),
+      );
+      const db = await readDb();
+      return text(
+        `Zapisano projekt „${d.title}” [${d.id}]. Druk: http://127.0.0.1:3200/api/drafts/${case_id}/${d.id} (?format=docx – Word). Gdy użytkownik go wyśle, zapisz to send_draft z datą złożenia lub doręczenia.\n${draftReport(db, ops.getCase(db, case_id), d)}`,
+      );
+    } catch (err) {
+      await dropFiles(refs);
+      throw err;
+    }
   },
 );
 
@@ -548,7 +759,7 @@ tool(
     case_id: z.number().int(),
     draft_id: z.string(),
     date: date.describe("Data złożenia lub doręczenia (od niej liczy się termin)"),
-    kind: z.enum(["submitted", "reminder", "appeal", "letter"]).optional().describe("Domyślnie letter"),
+    kind: z.enum(["submitted", "reminder", "appeal", "letter"]).optional().describe("Domyślnie rodzaj zapisany w projekcie"),
     title: z.string().optional().describe("Domyślnie tytuł projektu"),
     description: z.string().optional().describe("Krótkie streszczenie (pełna treść zostaje w projekcie)"),
     method: z.enum(["in_person", "registered", "email", "epuap", "mailbox", "other"]).optional(),
@@ -558,13 +769,13 @@ tool(
     reply_deadline: deadlineInput.optional(),
     no_deadline: z.boolean().optional(),
   },
-  async ({ case_id, draft_id, files, reply_deadline, no_deadline, letter_date, registered_date, date_approx, sender_id, ...rest }) => {
+  async ({ case_id, draft_id, files, reply_deadline, no_deadline, letter_date, registered_date, date_approx, sender_id, addressee, authority, ...rest }) => {
     const refs = await storePaths(files);
     try {
       const { event, deadline } = await mutate((db) =>
         ops.sendDraft(db, case_id, draft_id, {
           ...(rest as Omit<ops.EventInput, "files" | "replyDeadline" | "kind">),
-          ...letterInput({ letter_date, registered_date, date_approx, sender_id }),
+          ...letterInput({ letter_date, registered_date, date_approx, sender_id, addressee, authority }),
           kind: rest.kind as ops.EventInput["kind"] | undefined,
           files: refs,
           replyDeadline: no_deadline ? null : (reply_deadline as ops.DeadlineInput | undefined),
@@ -572,7 +783,7 @@ tool(
       );
       const lines = [`Projekt wysłany: zdarzenie ${event.id} (${event.date}) w sprawie #${case_id}.`];
       if (deadline) lines.push(`Termin odpowiedzi: ${formatDate(deadline.due)} [${deadline.id}] (${deadline.source ?? deadline.basis}).`);
-      else if (!no_deadline) lines.push("Brak terminu odpowiedzi: kategoria nie ma reguły z regulaminu. Sprawdź search_rules albo zapytaj użytkownika i ustaw set_deadline.");
+      else if (!no_deadline) lines.push("Brak terminu odpowiedzi: nie ma reguły dla tej kategorii i adresata. Sprawdź search_rules albo zapytaj użytkownika i ustaw set_deadline (dla Rady Nadzorczej i Walnego na stałe: set_organ_rule).");
       return text(lines.join("\n"));
     } catch (err) {
       for (const f of refs) await deleteStored(f);
@@ -618,7 +829,7 @@ tool(
 
 tool(
   "search_rules",
-  "Szuka w statucie i regulaminach (słowa kluczowe albo numer paragrafu, np. \"§ 31\").",
+  "Szuka w statucie i regulaminach (słowa kluczowe albo numer, np. \"§ 31\", \"art. 8¹\", \"art. 62\"), także w pobranych ustawach.",
   { query: z.string(), limit: z.number().int().optional(), include_old: z.boolean().optional().describe("Także wersje zastąpione") },
   async ({ query, limit, include_old }) => {
     const db = await readDb();
@@ -643,9 +854,8 @@ tool(
     const doc = db.rules.find((r) => r.id === doc_id);
     if (!doc) throw new Error("Nie ma takiego dokumentu.");
     if (!refs?.length) return text(`${doc.title}: ${doc.sections.map((s) => s.ref).join(", ")}`);
-    const norm = (s: string) => s.replace(/\s+/g, "").toLowerCase();
-    const want = new Set(refs.map(norm));
-    return text(doc.sections.filter((s) => want.has(norm(s.ref))).map((s) => `### ${s.ref}\n${s.text}`).join("\n\n") || "Brak takich paragrafów.");
+    const want = new Set(refs.map(canonRef));
+    return text(doc.sections.filter((s) => want.has(canonRef(s.ref))).map((s) => `### ${s.ref}\n${s.text}`).join("\n\n") || "Brak takich paragrafów.");
   },
 );
 
@@ -656,6 +866,65 @@ tool(
   async ({ category: cat, days, source }) => {
     await mutate((db) => ops.setDeadlineRule(db, cat as ops.CaseInput["category"], days || null, source));
     return text(days ? `Reguła: ${CATEGORY_LABEL[cat as ops.CaseInput["category"]]} – ${plDays(days)} (${source}).` : "Usunięto regułę.");
+  },
+);
+
+tool(
+  "import_law",
+  "Pobiera ustawę z API Sejmu (najnowszy tekst jednolity) i zapisuje jej artykuły; ponowne wywołanie sprawdza, czy jest nowszy tekst. Długie akty tylko w wybranych artykułach – brakujące dodaj w articles.",
+  {
+    law: z.string().describe(`${LAWS.map((l) => `${l.key} = ${l.title}`).join("; ")}; albo identyfikator ELI innego aktu, np. DU/1994/388`),
+    articles: z.array(z.string()).optional().describe('Numery artykułów do dodania, np. ["62", "8¹"]'),
+  },
+  async ({ law, articles }) => {
+    const { doc, missing, updated } = await importLaw(law, articles);
+    const later = doc.law!.amendedBy ?? [];
+    return text(
+      [
+        `${updated ? "Wczytano nowszy tekst" : "Zapisano"}: „${doc.title}” [${doc.id}], tekst jednolity ${doc.law!.text} z ${formatDate(doc.law!.date)}, artykułów: ${doc.sections.length}${doc.law!.partial ? " (wybrane)" : ""}.`,
+        missing.length ? `Nie znaleziono: ${missing.join(", ")}.` : "",
+        later.length ? `UWAGA: po tym tekście ustawę zmieniono ${later.length}× (${later.slice(-5).map((x) => `${x.act} od ${formatDate(x.date)}`).join("; ")}). Zanim powołasz przepis, sprawdź w ISAP, czy się nie zmienił.` : "",
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    );
+  },
+);
+
+const organCount = z.object({ months: z.number().int().min(0).optional(), days: z.number().int().min(0).optional(), source: z.string().describe("Paragraf statutu") });
+
+tool(
+  "set_organ_rule",
+  "Terminy organów ze statutu: reply = ile ma organ na rozpatrzenie odwołania lub skargi, appeal = ile ma użytkownik na odwołanie od jego odmowy. Tylko to, co jest w statucie. Zmiana nie przelicza terminów już zapisanych.",
+  {
+    organ: z.enum(["board", "council", "assembly"]).describe("board = Zarząd; council = Rada Nadzorcza; assembly = Walne Zgromadzenie"),
+    reply: organCount.nullable().optional().describe("null usuwa"),
+    appeal: organCount.nullable().optional().describe("null usuwa"),
+  },
+  async ({ organ, reply, appeal }) => {
+    const r = await mutate((db) => ops.setOrganRule(db, organ, { reply, appeal }));
+    return text(`${ADDRESSEE_LABEL[organ]}: odpowiedź ${r.reply ? `${plCount(r.reply)} (${r.reply.source})` : "bez reguły"}; odwołanie od decyzji ${r.appeal ? `${plCount(r.appeal)} (${r.appeal.source})` : "bez reguły"}.`);
+  },
+);
+
+tool(
+  "set_filing_rule",
+  "Wymogi formalne pism danej kategorii z regulaminu: czy składa je tylko członek i na jakim wzorze. Sprawdzane przed wysłaniem pisma. Bez member_only i form usuwa wymóg.",
+  { category, member_only: z.boolean().optional(), form: z.string().optional().describe("np. „wzór z załącznika nr 1”"), source: z.string().describe("Paragraf") },
+  async ({ category: cat, member_only, form, source }) => {
+    const c = cat as ops.CaseInput["category"];
+    await mutate((db) => ops.setFilingRule(db, { category: c, memberOnly: member_only, form, source }));
+    return text(member_only || form ? `Wymóg zapisany: ${CATEGORY_LABEL[c]} – ${[member_only && "tylko członek", form].filter(Boolean).join(", ")} (${source}).` : "Usunięto wymóg.");
+  },
+);
+
+tool(
+  "save_coop",
+  "Dane spółdzielni do nagłówka pism (nazwa, adres, administracja osiedla, miejscowość). Zastępuje poprzednie.",
+  { name: z.string(), address: z.string().optional(), admin_name: z.string().optional(), admin_address: z.string().optional(), city: z.string().optional().describe("Miejscowość przy dacie pisma") },
+  async (a) => {
+    const c = await mutate((db) => ops.saveCoop(db, { name: a.name, address: a.address, adminName: a.admin_name, adminAddress: a.admin_address, city: a.city }));
+    return text(c ? `Zapisano: ${c.name}.` : "Usunięto dane spółdzielni.");
   },
 );
 
@@ -673,6 +942,7 @@ tool(
     role: z.enum(["member", "proxy", "other"]).optional().describe(Object.entries(ROLE_LABEL).map(([k, v]) => `${k} = ${v}`).join("; ")),
     proxy_for: z.string().optional().describe("id członka, którego reprezentuje (\"\" czyści)"),
     proxy_scope: z.string().optional().describe("Zakres pełnomocnictwa, np. „czynności administracyjne dot. lokalu nr 3”"),
+    address: z.string().optional().describe("Adres i kontakt do nagłówka pism"),
     note: z.string().optional(),
     delete: z.boolean().optional(),
   },
@@ -689,6 +959,7 @@ tool(
         role: a.role,
         proxyFor: a.proxy_for === undefined ? undefined : a.proxy_for || null,
         proxyScope: a.proxy_scope,
+        address: a.address,
         note: a.note,
       }),
     );
@@ -706,13 +977,14 @@ tool("get_stats", "Jak spółdzielnia odpowiada: czas odpowiedzi, ile w terminie
     (x.pending ? `, ${x.pending} czeka (${x.pendingLate} po terminie)` : "") +
     (x.medianDays !== undefined ? `; mediana ${plDays(x.medianDays)}, średnio ${plDays(x.avgDays!)}` : "") +
     (x.maxLate ? `; najdłużej ${plDays(x.maxLate.days)} po terminie (#${x.maxLate.caseId}, pismo z ${formatDate(x.maxLate.letterDate)})` : "") +
+    (x.noDeadline ? `; bez terminu: ${x.noDeadline.letters} odpowiedzi, mediana ${plDays(x.noDeadline.medianDays)}, najdłużej ${plDays(x.noDeadline.max.days)} (#${x.noDeadline.max.caseId})` : "") +
     (x.incomplete ? `; niepełne: ${x.incomplete}` : "") +
     (x.formal ? `; z brakami formalnymi: ${x.formal}` : "");
   const lines = [`## Razem\n${line(s.total)}`, "", "## Według lat (data mojego pisma)", ...s.byYear.map((y) => `- ${y.year}: ${line(y.s)}`)];
   if (s.byHandler.length) lines.push("", "## Według sygnatury (inicjały prowadzącego)", ...s.byHandler.map((h) => `- ${h.handler}: ${line(h.s)}`));
   lines.push("", `## Obietnice spółdzielni\n${s.promises.count} zobowiązań, przesunięcia: ${s.promises.moved}, w tym po upływie terminu: ${s.promises.broken}.`);
   for (const p of s.promises.items) lines.push(`- #${p.caseId} ${p.label}: ${p.dates.map(formatDate).join(" → ")}`);
-  lines.push("", "## Pisma", ...s.records.map((r) => `- #${r.caseId} ${formatDate(r.letter.date)} ${r.letter.title}: ${r.pending ? (r.late ? `BRAK odpowiedzi, ${plDays(r.late)} po terminie` : "czeka") : `odpowiedź po ${plDays(r.days!)}${r.late ? `, ${plDays(r.late)} po terminie` : ", w terminie"}${r.incomplete ? ", niepełna" : ""}${r.formal.length ? `, ${r.formal.join(", ")}` : ""}`}`));
+  lines.push("", "## Pisma", ...s.records.map((r) => `- #${r.caseId} ${formatDate(r.letter.date)} ${r.letter.title}: ${r.pending ? (r.late ? `BRAK odpowiedzi, ${plDays(r.late)} po terminie` : "czeka") : `odpowiedź po ${plDays(r.days!)}${!r.due ? ", bez terminu" : r.late ? `, ${plDays(r.late)} po terminie` : ", w terminie"}${r.incomplete ? ", niepełna" : ""}${r.formal.length ? `, ${r.formal.join(", ")}` : ""}`}`));
   return text(lines.join("\n"));
 });
 
@@ -725,5 +997,17 @@ tool(
     return text(reportMarkdown(ops.getCase(db, case_id), db, today()));
   },
 );
+
+server.registerPrompt("co_nowego", { title: "Co nowego w Cerberze?", description: "Przegląd spraw, analiza nowych odpowiedzi i przygotowanie brakujących pism" }, () => ({
+  messages: [
+    {
+      role: "user",
+      content: {
+        type: "text",
+        text: "Co nowego w Cerberze? Zacznij od get_overview. Przeanalizuj odpowiedzi, które na to czekają. Dla spraw z listy „Do przygotowania” ułóż pismo (suggest_reply), sprawdź przepisy w bazie i zapisz projekt (save_draft). Na koniec napisz krótko: co mam dziś wysłać, co się zbliża i czego ode mnie potrzebujesz. Niczego nie oznaczaj jako wysłane.",
+      },
+    },
+  ],
+}));
 
 await server.connect(new StdioServerTransport());

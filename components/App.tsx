@@ -5,7 +5,7 @@ import type { Db } from "@/lib/types";
 import { demo, loadState } from "./api";
 import CaseList from "./CaseList";
 import CaseView from "./CaseView";
-import { CaseForm } from "./forms";
+import { NewCase } from "./letters";
 import { Auto, Book, Chart, List, Moon, Sun } from "./icons";
 import RulesView from "./RulesView";
 import StatsView from "./StatsView";
@@ -196,8 +196,10 @@ export default function App() {
         <div className="main single">{tab === "rules" ? <RulesView app={app} /> : <StatsView app={app} />}</div>
       )}
       {creating && (
-        <CaseForm
+        <NewCase
+          db={state.db}
           onClose={() => setCreating(false)}
+          reload={reload}
           onSaved={async (id) => {
             setCreating(false);
             await reload();

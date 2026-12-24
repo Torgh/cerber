@@ -48,13 +48,15 @@ describe("incomplete replies", () => {
     expect(reply.analysis?.points).toHaveLength(3);
   });
 
-  it("does not flag a reply that settles my points, or a case with something to wait for", () => {
+  it("does not flag a reply that settles my points; a running promise does not hide one that does not", () => {
     const ok = answered(points("yes", "partly"));
     expect(deadlineState(ok.c.deadlines[0], "2026-10-12", ok.c).incomplete).toBeUndefined();
     expect(caseStatus(ok.c, "2026-10-12").flags).toEqual([]);
 
     const waiting = answered(points("no"));
     ops.addDeadline(waiting.db, waiting.c.id, { party: "coop", label: "Ankieta", due: "2026-12-31", basis: "letter" }, "2026-10-10");
+    expect(caseStatus(waiting.c, "2026-11-14").flags).toEqual(["incomplete"]);
+    ops.updateEvent(waiting.db, waiting.c.id, waiting.c.events.find((e) => e.kind === "response")!.id, { accepted: true });
     expect(caseStatus(waiting.c, "2026-11-14").flags).toEqual([]);
   });
 });

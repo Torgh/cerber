@@ -84,9 +84,19 @@ export function isWorkingDay(s: string): boolean {
   return !holidays(+s.slice(0, 4)).has(s);
 }
 
-/** The last day of a deadline of `days` days counted from `start`, moved past weekends and holidays. */
-export function deadlineFrom(start: string, days: number): string {
-  let due = addDays(start, days);
+/** The same day of a later month, or its last day when there is no such day (Kodeks cywilny art. 112). */
+export function addMonths(s: string, months: number): string {
+  const d = parseDate(s);
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  d.setUTCDate(Math.min(day, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
+  return isoDate(d);
+}
+
+/** The last day of a deadline of `days` days (after `months` months) counted from `start`, moved past weekends and holidays. */
+export function deadlineFrom(start: string, days: number, months = 0): string {
+  let due = addDays(months ? addMonths(start, months) : start, days);
   while (!isWorkingDay(due)) due = addDays(due, 1);
   return due;
 }
@@ -97,6 +107,19 @@ const MONTHS = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "
 export function formatDate(s: string): string {
   const d = parseDate(s);
   return `${String(d.getUTCDate()).padStart(2, "0")} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+const MONTHS_LONG = ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września", "października", "listopada", "grudnia"];
+
+/** "2 października 2026 r.", for letters. */
+export function formatLong(s: string): string {
+  const d = parseDate(s);
+  return `${d.getUTCDate()} ${MONTHS_LONG[d.getUTCMonth()]} ${d.getUTCFullYear()} r.`;
+}
+
+/** "3 mies. + 14 dni", "42 dni" */
+export function plCount(c: { months?: number; days: number }): string {
+  return [c.months ? `${c.months} mies.` : "", c.days || !c.months ? plDays(c.days) : ""].filter(Boolean).join(" + ");
 }
 
 /** The Polish form for a number: 1 otwarta, 2 otwarte, 5 otwartych, 12 otwartych, 22 otwarte. */

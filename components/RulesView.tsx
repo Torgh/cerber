@@ -7,6 +7,7 @@ import { action, fileUrl, upload } from "./api";
 import type { AppState } from "./App";
 import { Modal } from "./forms";
 import { Clip } from "./icons";
+import { CoopCard, FilingRules, LawsCard, OrganRules } from "./RuleSettings";
 
 function ImportForm({ docs, onClose, onSaved }: { docs: RulesDoc[]; onClose: () => void; onSaved: () => void }) {
   const [title, setTitle] = useState("");
@@ -177,7 +178,7 @@ export default function RulesView({ app }: { app: AppState }) {
     <section className="rules">
       <div className="detail-inner">
         <div className="toolbar" style={{ marginTop: 0 }}>
-          <input type="search" placeholder="Szukaj w statucie i regulaminach (np. „termin rozpatrzenia”, „§ 31”)…" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} />
+          <input type="search" placeholder="Szukaj w statucie i regulaminach (np. „termin rozpatrzenia”, „§ 31”, „art. 62”)…" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} />
           <button className="btn primary" onClick={() => setImporting(true)}>
             + Wczytaj dokument
           </button>
@@ -195,7 +196,11 @@ export default function RulesView({ app }: { app: AppState }) {
             ))}
           </div>
         )}
+        <LawsCard app={app} />
         <DeadlineRules app={app} />
+        <OrganRules app={app} />
+        <FilingRules app={app} />
+        <CoopCard app={app} />
         <h2 className="label" style={{ margin: "8px 0 0" }}>Dokumenty</h2>
         {!docs.length && <p className="muted">Nie wczytano jeszcze żadnego dokumentu. Zacznij od statutu spółdzielni.</p>}
         {docs.map((d) => (
@@ -227,6 +232,7 @@ export default function RulesView({ app }: { app: AppState }) {
             </div>
             <div className="muted">
               {d.validFrom ? `obowiązuje od ${formatDate(d.validFrom)} · ` : ""}wczytany {formatDate(d.importedAt.slice(0, 10))}
+              {d.law ? ` · tekst jednolity ${d.law.text} z ${formatDate(d.law.date)}${d.law.partial ? ", wybrane artykuły" : ""}` : ""}
             </div>
             {open === d.id &&
               d.sections.map((s, i) => (

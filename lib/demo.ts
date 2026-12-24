@@ -86,6 +86,13 @@ export function addDemo(db: Db, today: string, scan?: FileRef): Case[] {
   ] as const) {
     if (!db.deadlineRules.some((r) => r.category === category)) db.deadlineRules.push({ category, days, source, demo: true });
   }
+  for (const r of [
+    { organ: "board", appeal: { days: 30, source: "Statut § 14 ust. 3 (DEMO)" } },
+    { organ: "council", reply: { days: 30, source: "Statut § 15 (DEMO)" } },
+  ] as const) {
+    if (!db.organRules.some((x) => x.organ === r.organ)) db.organRules.push({ ...r, demo: true });
+  }
+  db.coop ??= { name: DEMO_COOP, address: "ul. Przykładowa 1, 00-000 Miasto", city: "Miasto", demo: true };
 
   const cases: Case[] = [];
   const make = (title: string, category: Case["category"], description: string, start: string) => {
@@ -129,11 +136,13 @@ Dotyczy: mojego zgłoszenia z dnia ${d(-40)} w sprawie przecieku z pionu kanaliz
 
 Zgodnie z § 4 Regulaminu usuwania usterek Spółdzielnia miała obowiązek udzielić pisemnej odpowiedzi w terminie 14 dni od dnia doręczenia zgłoszenia. Termin ten upłynął, a odpowiedzi nie otrzymałem/am. Usterka nie została usunięta.
 
-Wzywam do udzielenia odpowiedzi i usunięcia usterki w terminie 7 dni od dnia doręczenia niniejszego pisma, a także do przeprowadzenia oględzin szkód w lokalu (§ 7 Regulaminu).
+Wzywam do udzielenia odpowiedzi i usunięcia usterki w terminie 7 dni od dnia doręczenia niniejszego pisma, a także do przeprowadzenia oględzin szkód w lokalu (§ 7 Regulaminu usuwania usterek).
 
 Z poważaniem
 (podpis)`,
+    { kind: "reminder", addressee: "board" },
   );
+  leak.topic = "leak";
 
   // 2. Due soon: deadline set by hand (the statute's 14 days are for my objections, not for the reply).
   const water = make(
@@ -197,26 +206,26 @@ Z poważaniem
     summary:
       "Zarząd odmawia działań, powołując się wyłącznie na umowę najmu. Nie odnosi się do pomiaru hałasu ani do godzin ciszy nocnej. Odpowiedź przyszła w terminie (30 dni, Statut § 14 ust. 2). Przysługuje odwołanie do Rady Nadzorczej w 30 dni.",
     points: [
-      { point: "Egzekwowanie regulaminu porządku domowego", answered: "no", note: "pominięte – odpowiedź dotyczy tylko umowy najmu" },
+      {
+        point: "Egzekwowanie regulaminu porządku domowego",
+        answered: "no",
+        note: "pominięte – odpowiedź dotyczy tylko umowy najmu",
+        reply: "Zarząd nie odniósł się do żądania egzekwowania regulaminu porządku domowego. Umowa najmu nie zwalnia najemcy z jego przestrzegania.",
+      },
       { point: "Godziny pracy lokalu", answered: "partly", note: "„zgodne z umową”, bez podania godzin" },
     ],
     issues: [{ text: "Brak pouczenia o prawie do odwołania do Rady Nadzorczej", source: "Statut § 14 ust. 3 (DEMO)" }],
     nextStep: "Odwołanie do Rady Nadzorczej, z prośbą o pomiar hałasu i wskazanie godzin ciszy nocnej.",
-    myDeadlines: [{ label: "Odwołanie do Rady Nadzorczej", due: d(-15), source: "Statut § 14 ust. 3 (DEMO)" }],
+    formal: { signer: "board", signedBy: "Prezes Zarządu", appealInstruction: false, justification: true },
+    decision: "refused",
   });
-  const appeal = ops.addEvent(db, noise.id, {
+  ops.addEvent(db, noise.id, {
     date: d(-20),
     kind: "appeal",
     title: "Odwołanie do Rady Nadzorczej",
     method: "in_person",
-    replyDeadline: { days: 30, basis: "rules", source: "Statut § 15 (DEMO)" },
-  }).event;
-  for (const dl of noise.deadlines) {
-    if (dl.party === "me" && !dl.doneAt) {
-      dl.doneAt = appeal.date;
-      dl.doneEventId = appeal.id;
-    }
-  }
+    addressee: "council",
+  });
 
   // 6. Closed, resolved.
   const win = make("Wymiana nieszczelnego okna w kuchni", "defect", "Okno w kuchni nie domyka się, przewiew. Wniosek o wymianę w ramach planu remontów.", d(-200));
@@ -236,7 +245,7 @@ Z poważaniem
 /** Removes everything marked demo. Returns the files to delete from disk. */
 export function removeDemo(db: Db): FileRef[] {
   const files: FileRef[] = [];
-  for (const c of db.cases.filter((x) => x.demo)) for (const e of c.events) files.push(...e.files);
+  for (const c of db.cases.filter((x) => x.demo)) files.push(...c.events.flatMap((e) => e.files), ...c.drafts.flatMap((d) => d.files ?? []));
   for (const r of db.rules.filter((x) => x.demo)) if (r.file) files.push(r.file);
   const gone = new Set(db.cases.filter((c) => c.demo).map((c) => c.id));
   db.cases = db.cases.filter((c) => !c.demo);
@@ -246,6 +255,8 @@ export function removeDemo(db: Db): FileRef[] {
   db.rules = db.rules.filter((r) => !r.demo);
   for (const r of db.rules) if (r.supersededBy && removed.has(r.supersededBy)) r.supersededBy = undefined;
   db.deadlineRules = db.deadlineRules.filter((r) => !r.demo);
+  db.organRules = db.organRules.filter((r) => !r.demo);
+  if (db.coop?.demo) db.coop = undefined;
   db.nextCaseId = db.cases.reduce((m, c) => Math.max(m, c.id), 0) + 1;
   db.updatedAt = new Date().toISOString();
   return files;

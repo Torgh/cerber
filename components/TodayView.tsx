@@ -35,6 +35,9 @@ export default function TodayView({ app, rows }: { app: AppState; rows: { c: Cas
         <div className="muted">{formatDate(app.today)}</div>
         <h1>Na dziś</h1>
         <p className="muted">
+          <a className="btn small" style={{ float: "right" }} href="/api/calendar" title="Otwarte terminy z przypomnieniami, do kalendarza w telefonie lub Outlooku">
+            Terminy do kalendarza
+          </a>
           {todo.length ? `${todo.length} ${plural(todo.length, "sprawa wymaga", "sprawy wymagają", "spraw wymaga")} działania.` : "Nic nie wymaga teraz działania."}
         </p>
       </header>

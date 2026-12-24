@@ -10,6 +10,7 @@
     "build": "next build",
     "start": "next start -H 127.0.0.1 -p 3200",
     "mcp": "bun mcp/server.ts",
+    "remind": "bun scripts/remind.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
@@ -22,6 +23,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@napi-rs/canvas": "^1.2.1",
+    "docx": "^9.15.3",
     "nanoid": "^6.0.2",
     "next": "^16.5.3",
     "react": "^19.3.1",

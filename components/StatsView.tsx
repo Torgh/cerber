@@ -74,7 +74,7 @@ export default function StatsView({ app }: { app: AppState }) {
           Jak odpowiada spółdzielnia
         </h2>
         {!s.records.length ? (
-          <p className="muted">Nie ma jeszcze pism z terminem odpowiedzi.</p>
+          <p className="muted">Nie ma jeszcze pism z terminem ani z odpowiedzią.</p>
         ) : (
           <>
             <div className="stat-tiles">
@@ -87,6 +87,12 @@ export default function StatsView({ app }: { app: AppState }) {
             {t.maxLate && (
               <p className="muted">
                 Najdłużej: {plDays(t.maxLate.days)} po terminie – <CaseLink app={app} id={t.maxLate.caseId}>#{t.maxLate.caseId}</CaseLink>, pismo z {formatDate(t.maxLate.letterDate)}.
+              </p>
+            )}
+            {t.noDeadline && (
+              <p className="muted">
+                Bez terminu odpowiedzi: {t.noDeadline.letters} {plural(t.noDeadline.letters, "pismo", "pisma", "pism")}, mediana {plDays(t.noDeadline.medianDays)}, najdłużej {plDays(t.noDeadline.max.days)} (
+                <CaseLink app={app} id={t.noDeadline.max.caseId}>#{t.noDeadline.max.caseId}</CaseLink>, pismo z {formatDate(t.noDeadline.max.letterDate)}). Nie wliczają się do odpowiedzi w terminie.
               </p>
             )}
             <Table title="Według lat (data mojego pisma)" rows={s.byYear.map((y) => ({ name: y.year, s: y.s }))} />
@@ -126,7 +132,7 @@ export default function StatsView({ app }: { app: AppState }) {
                         <td>
                           {formatDate(r.letter.date)} {r.letter.title}
                         </td>
-                        <td>{formatDate(r.due)}</td>
+                        <td>{r.due ? formatDate(r.due) : <span className="muted">bez terminu</span>}</td>
                         <td>
                           {r.reply ? (
                             `${formatDate(r.reply.date)}${r.reply.reference ? ` · ${r.reply.reference}` : ""}`
@@ -137,8 +143,8 @@ export default function StatsView({ app }: { app: AppState }) {
                           )}
                         </td>
                         <td>
-                          <span className={r.late ? "tone-late" : r.pending ? "muted" : "tone-ok"}>
-                            {r.pending ? (r.late ? `brak, ${plDays(r.late)} po terminie` : "czeka") : r.late ? `${plDays(r.late)} po terminie` : "w terminie"}
+                          <span className={r.late ? "tone-late" : r.pending || !r.due ? "muted" : "tone-ok"}>
+                            {!r.due ? `po ${plDays(r.days!)}` : r.pending ? (r.late ? `brak, ${plDays(r.late)} po terminie` : "czeka") : r.late ? `${plDays(r.late)} po terminie` : "w terminie"}
                           </span>
                           {r.incomplete && <span className="tone-soon"> · niepełna</span>}
                           {r.formal.length > 0 && <span className="tone-late"> · {r.formal.join(", ")}</span>}

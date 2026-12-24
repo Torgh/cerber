@@ -3,7 +3,7 @@ import * as ops from "@/lib/ops";
 import { mutate } from "@/lib/server/db";
 import { deleteStored } from "@/lib/server/files";
 import { checkOrigin, handle } from "@/lib/server/http";
-import type { Db, FileRef } from "@/lib/types";
+import type { Case, Db, FileRef } from "@/lib/types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -37,12 +37,28 @@ function run(db: Db, op: unknown, a: any): unknown {
       return ops.updateDeadline(db, a.caseId, a.deadlineId, a.patch);
     case "deleteDeadline":
       return ops.deleteDeadline(db, a.caseId, a.deadlineId);
+    case "addDraft": {
+      const { files: _files, ...meta } = a.meta ?? {}; // files come only through /api/upload
+      return ops.addDraft(db, a.caseId, a.title, a.body, meta);
+    }
+    case "updateDraft": {
+      const { files: _files, ...patch } = a.patch ?? {};
+      return ops.updateDraft(db, a.caseId, a.draftId, patch);
+    }
+    case "removeDraftFile":
+      return ops.removeDraftFile(db, a.caseId, a.draftId, a.fileId);
     case "deleteDraft":
       return ops.deleteDraft(db, a.caseId, a.draftId);
     case "deleteRules":
       return ops.deleteRules(db, a.id);
     case "setDeadlineRule":
       return ops.setDeadlineRule(db, a.category, a.days, a.source);
+    case "setOrganRule":
+      return ops.setOrganRule(db, a.organ, a.patch);
+    case "setFilingRule":
+      return ops.setFilingRule(db, a);
+    case "saveCoop":
+      return ops.saveCoop(db, a);
     case "savePerson":
       return ops.savePerson(db, a);
     case "deletePerson":
@@ -57,11 +73,15 @@ function released(op: string, result: any): FileRef[] {
   switch (op) {
     case "deleteEvent":
     case "linkEvents":
+    case "deleteDraft":
       return result as FileRef[];
     case "removeFile":
+    case "removeDraftFile":
       return [result as FileRef];
-    case "deleteCase":
-      return (result as { events: { files: FileRef[] }[] }).events.flatMap((e) => e.files);
+    case "deleteCase": {
+      const c = result as Case;
+      return [...c.events.flatMap((e) => e.files), ...c.drafts.flatMap((d) => d.files ?? [])];
+    }
     case "deleteRules":
       return result?.file ? [result.file as FileRef] : [];
     default:

@@ -24,6 +24,7 @@ const MIME: Record<string, string> = {
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   ".odt": "application/vnd.oasis.opendocument.text",
   ".msg": "application/vnd.ms-outlook",
+  ".eml": "message/rfc822",
 };
 
 export function mimeOf(name: string): string {

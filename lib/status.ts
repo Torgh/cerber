@@ -1,6 +1,6 @@
 /** What needs attention in a case: overdue answers, deadlines coming up, missing deadlines, unread replies. */
 import { daysBetween } from "./dates";
-import { SIGNER_LABEL, type Analysis, type Case, type Deadline, type Draft } from "./types";
+import { OUTGOING_KINDS, SIGNER_LABEL, type Analysis, type Case, type CaseEvent, type Deadline, type Draft } from "./types";
 
 /** "Coming up" means within this many days. */
 export const SOON_DAYS = 7;
@@ -79,6 +79,8 @@ export interface DeadlineState {
   state: "done" | "dropped" | "late" | "soon" | "open";
   /** Met only formally: the reply that met it leaves most of my letter unanswered. */
   incomplete?: boolean;
+  /** Late, but I have already sent a reminder or an appeal about it: that letter's deadline counts now. */
+  chased?: boolean;
   /** Received after the deadline, but the letter itself is dated within it. */
   datedInTime?: string;
 }
@@ -94,9 +96,24 @@ export function deadlineState(d: Deadline, today: string, c?: Case): DeadlineSta
     if (s.left < 0 && by?.letterDate && by.letterDate <= d.due) s.datedInTime = by.letterDate;
     return s;
   }
-  if (left < 0) return { deadline: d, left, state: "late" };
+  if (left < 0) return { deadline: d, left, state: "late", ...(c && isChased(c, d) ? { chased: true } : {}) };
   if (left <= SOON_DAYS) return { deadline: d, left, state: "soon" };
   return { deadline: d, left, state: "open" };
+}
+
+function isChased(c: Case, d: Deadline): boolean {
+  if (d.party !== "coop") return false;
+  const i = c.events.findLastIndex((e) => (e.kind === "reminder" || e.kind === "appeal") && e.date > d.due && e.id !== d.fromEventId && (e.authority ?? "") === (d.authority ?? ""));
+  // A broken promise: the reminder settles nothing once it has been answered and the promise is still open.
+  return i >= 0 && (d.type === "reply" || !c.events.slice(i + 1).some((e) => e.kind === "response"));
+}
+
+/** The last reply, when it dodges most of my points and I have neither written back nor let it be. */
+export function unansweredReply(c: Case): CaseEvent | undefined {
+  const i = c.events.findLastIndex((e) => e.kind === "response");
+  const reply = c.events[i];
+  if (!reply || reply.accepted || !isIncomplete(reply.analysis)) return undefined;
+  return c.events.slice(i + 1).some((e) => OUTGOING_KINDS.includes(e.kind)) ? undefined : reply;
 }
 
 export interface CaseStatus {
@@ -121,11 +138,11 @@ export function caseStatus(c: Case, today: string): CaseStatus {
         .filter((s) => s.state === "late" || s.state === "soon" || s.state === "open")
         .sort((a, b) => a.left - b.left);
   const flags: Flag[] = [];
-  if (open.some((s) => s.state === "late" && s.deadline.party === "coop")) flags.push("overdue");
+  if (open.some((s) => s.state === "late" && s.deadline.party === "coop" && !s.chased)) flags.push("overdue");
   if (open.some((s) => s.state === "late" && s.deadline.party === "me")) flags.push("my-overdue");
   if (
     (c.stage === "waiting" || c.stage === "escalated") &&
-    !c.deadlines.some((d) => d.party === "coop" && d.type === "reply" && !d.doneAt && !d.dropped)
+    !open.some((s) => s.deadline.party === "coop" && s.deadline.type === "reply" && !s.chased)
   )
     flags.push("no-deadline");
   const toAnalyze = closed ? [] : c.events.filter((e) => e.kind === "response" && e.files.length && !e.analysis).map((e) => e.id);
@@ -133,26 +150,26 @@ export function caseStatus(c: Case, today: string): CaseStatus {
   const unsent = closed ? [] : c.drafts.filter((d) => !d.sentAt);
   if (unsent.length) flags.push("draft-unsent");
 
-  // Answered, nothing to wait for: either the reply dodged my points, or the case just sits there.
+  // Answered: either the reply dodged my points (also when a promise is still running), or the case just sits there.
   let idleDays: number | undefined;
-  if (c.stage === "answered" && !open.length && !unsent.length && !toAnalyze.length) {
-    const lastReply = [...c.events].reverse().find((e) => e.kind === "response");
+  if (c.stage === "answered" && !unsent.length && !toAnalyze.length) {
     const last = c.events[c.events.length - 1];
-    if (lastReply && isIncomplete(lastReply.analysis)) flags.push("incomplete");
-    else if (last && daysBetween(last.date, today) >= STALL_DAYS) {
+    if (unansweredReply(c)) flags.push("incomplete");
+    else if (!open.length && last && daysBetween(last.date, today) >= STALL_DAYS) {
       idleDays = daysBetween(last.date, today);
       flags.push("stalled");
     }
   }
   if (open.some((s) => s.state === "soon" && s.deadline.party === "me")) flags.push("my-soon");
   if (open.some((s) => s.state === "soon" && s.deadline.party === "coop")) flags.push("soon");
-  return { flags, next: open[0], open, toAnalyze, unsent, idleDays };
+  return { flags, next: open.find((s) => !s.chased), open, toAnalyze, unsent, idleDays };
 }
 
 /** Order of the case list: what needs action first, closed cases last. */
 export function caseRank(c: Case, s: CaseStatus): number {
   if (c.stage === "closed") return 9;
   const f = s.flags;
+  if (c.urgent) return f.some((x) => ACTION_FLAGS.includes(x)) ? -1 : 0;
   if (f.includes("overdue") || f.includes("my-overdue")) return 0;
   if (f.includes("to-analyze") || f.includes("no-deadline")) return 1;
   if (f.includes("draft-unsent") || f.includes("incomplete") || f.includes("stalled")) return 2;

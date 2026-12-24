@@ -1,7 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { deadlineFrom, formatDate, isValidDate, plDays } from "@/lib/dates";
+import { deadlineFrom, formatDate, isValidDate, plCount } from "@/lib/dates";
+import { organOf, replyRule } from "@/lib/filing";
+import { answerable } from "@/lib/ops";
+import { presend } from "@/lib/presend";
+import { Checks } from "./Checks";
 import {
+  ADDRESSEE_LABEL,
+  ADDRESSEES,
   BASIS_LABEL,
   CATEGORIES,
   CATEGORY_LABEL,
@@ -12,12 +18,13 @@ import {
   OUTGOING_KINDS,
   STAGE_LABEL,
   STAGES,
+  type Addressee,
   type Case,
   type CaseEvent,
   type Category,
+  type Db,
   type Deadline,
   type DeadlineBasis,
-  type DeadlineRule,
   type Draft,
   type EventKind,
   type Method,
@@ -109,7 +116,7 @@ export function Modal({
   );
 }
 
-function useSubmit() {
+export function useSubmit() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = async (fn: () => Promise<void>) => {
@@ -126,25 +133,21 @@ function useSubmit() {
   return { busy, error, run };
 }
 
-export function CaseForm({ c, onClose, onSaved }: { c?: Case; onClose: () => void; onSaved: (id: number) => void }) {
-  const [title, setTitle] = useState(c?.title ?? "");
-  const [category, setCategory] = useState<Category>(c?.category ?? "defect");
-  const [description, setDescription] = useState(c?.description ?? "");
-  const [stage, setStage] = useState<Stage>(c?.stage ?? "draft");
-  const [outcome, setOutcome] = useState<Outcome | "">(c?.outcome ?? "");
+export function CaseForm({ c, onClose, onSaved }: { c: Case; onClose: () => void; onSaved: (id: number) => void }) {
+  const [title, setTitle] = useState(c.title);
+  const [category, setCategory] = useState<Category>(c.category);
+  const [description, setDescription] = useState(c.description ?? "");
+  const [stage, setStage] = useState<Stage>(c.stage);
+  const [outcome, setOutcome] = useState<Outcome | "">(c.outcome ?? "");
+  const [urgent, setUrgent] = useState(!!c.urgent);
   const { busy, error, run } = useSubmit();
   const save = () =>
     run(async () => {
-      if (c) {
-        await action("updateCase", { caseId: c.id, patch: { title, category, description, stage, outcome: stage === "closed" && outcome ? outcome : null } });
-        onSaved(c.id);
-      } else {
-        const created = await action<Case>("createCase", { title, category, description });
-        onSaved(created.id);
-      }
+      await action("updateCase", { caseId: c.id, patch: { title, category, description, stage, urgent, outcome: stage === "closed" && outcome ? outcome : null } });
+      onSaved(c.id);
     });
   return (
-    <Modal title={c ? `Sprawa #${c.id}` : "Nowa sprawa"} onClose={onClose}>
+    <Modal title={`Sprawa #${c.id}`} onClose={onClose}>
       <label className="field">
         <span>Tytuł</span>
         <input type="text" value={title} autoFocus onChange={(e) => setTitle(e.target.value)} placeholder="np. Przeciek z pionu w łazience" />
@@ -163,8 +166,11 @@ export function CaseForm({ c, onClose, onSaved }: { c?: Case; onClose: () => voi
         <span>Opis – czego dotyczy i czego żądam</span>
         <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
       </label>
-      {c && (
-        <div className="row">
+      <label className="radio">
+        <input type="checkbox" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} />
+        Pilne: zagrożenie dla ludzi lub mienia (sprawa na górze listy)
+      </label>
+      <div className="row">
           <label className="field">
             <span>Etap</span>
             <select value={stage} onChange={(e) => setStage(e.target.value as Stage)}>
@@ -188,8 +194,7 @@ export function CaseForm({ c, onClose, onSaved }: { c?: Case; onClose: () => voi
               </select>
             </label>
           )}
-        </div>
-      )}
+      </div>
       {error && <div className="error">{error}</div>}
       <div className="actions">
         <button className="btn" onClick={onClose}>
@@ -208,29 +213,27 @@ type DeadlineMode = "rule" | "days" | "date" | "none";
 export function EventForm({
   c,
   event,
-  rule,
+  db,
   today,
   initialKind,
   draft,
   initialFiles = [],
-  people = [],
   onClose,
   onSaved,
 }: {
   c: Case;
   event?: CaseEvent;
-  rule?: DeadlineRule;
+  db: Db;
   today: string;
   initialKind?: EventKind;
   /** Files dropped on the case. */
   initialFiles?: File[];
-  people?: Person[];
   /** Marking this draft as sent: the new event is my letter with its text. */
   draft?: Draft;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [kind, setKind] = useState<EventKind>(event?.kind ?? initialKind ?? (draft ? "letter" : c.events.length ? "response" : "submitted"));
+  const [kind, setKind] = useState<EventKind>(event?.kind ?? initialKind ?? draft?.kind ?? (draft ? "letter" : c.events.length ? "response" : "submitted"));
   const [date, setDate] = useState(event?.date ?? today);
   const [title, setTitle] = useState(event?.title ?? draft?.title ?? "");
   const [description, setDescription] = useState(event?.description ?? "");
@@ -239,9 +242,13 @@ export function EventForm({
   const [letterDate, setLetterDate] = useState(event?.letterDate ?? "");
   const [registeredDate, setRegisteredDate] = useState(event?.registeredDate ?? "");
   const [dateApprox, setDateApprox] = useState(!!event?.dateApprox);
-  const [senderId, setSenderId] = useState(event?.senderId ?? "");
+  const [senderId, setSenderId] = useState(event?.senderId ?? draft?.senderId ?? "");
   const [files, setFiles] = useState<File[]>(initialFiles);
-  const [mode, setMode] = useState<DeadlineMode>(rule ? "rule" : "days");
+  const [chosenMode, setChosenMode] = useState<DeadlineMode>("rule");
+  const [addressee, setAddressee] = useState<Addressee | "">(event?.addressee ?? draft?.addressee ?? "");
+  const [authority, setAuthority] = useState(event?.authority ?? draft?.authority ?? "");
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const people = db.people;
   const [days, setDays] = useState("");
   const [due, setDue] = useState("");
   const [basis, setBasis] = useState<DeadlineBasis>("manual");
@@ -250,12 +257,19 @@ export function EventForm({
   const { busy, error, run } = useSubmit();
   const addFiles = (more: File[]) => setFiles((f) => [...f, ...more]);
   const outgoing = OUTGOING_KINDS.includes(kind);
+  const external = outgoing && addressee === "external";
+  const rule = outgoing ? replyRule(db, c.category, kind, addressee || undefined) : undefined;
+  const mode = chosenMode === "rule" && !rule ? "days" : chosenMode;
+  const setMode = setChosenMode;
+  // Which letters this reply answers; each can be unticked (an interim reply settles nothing).
+  const open = kind === "response" && !event && isValidDate(date) ? answerable(c, date, authority.trim() || undefined) : [];
+  const checks = draft ? presend(db, c, { ...draft, kind, addressee: addressee || undefined, authority: external ? authority : undefined, senderId: senderId || undefined }, today).filter((x) => x.level !== "ok") : [];
   const validDate = isValidDate(date);
   const preview =
     !validDate || !outgoing
       ? null
       : mode === "rule" && rule
-        ? deadlineFrom(date, rule.days)
+        ? deadlineFrom(date, rule.days, rule.months)
         : mode === "days" && Number(days) > 0
           ? deadlineFrom(date, Number(days))
           : mode === "date" && isValidDate(due)
@@ -267,6 +281,8 @@ export function EventForm({
     registeredDate: outgoing && isValidDate(registeredDate) ? registeredDate : null,
     dateApprox,
     senderId: outgoing && senderId ? senderId : null,
+    addressee: outgoing && addressee ? addressee : null,
+    authority: (external || kind === "response") && authority.trim() ? authority.trim() : null,
   };
   const save = () =>
     run(async () => {
@@ -299,6 +315,9 @@ export function EventForm({
           registeredDate: dates.registeredDate ?? undefined,
           dateApprox: dates.dateApprox || undefined,
           senderId: dates.senderId ?? undefined,
+          addressee: dates.addressee ?? undefined,
+          authority: dates.authority ?? undefined,
+          answers: open.length && skipped.length ? open.filter((d) => !skipped.includes(d.id)).map((d) => d.id) : undefined,
         };
         if (draft) await upload("sendDraft", { caseId: c.id, draftId: draft.id, event: ev }, files);
         else await upload("addEvent", { caseId: c.id, event: ev }, files);
@@ -329,6 +348,35 @@ export function EventForm({
         <span>Tytuł</span>
         <input type="text" value={title} placeholder={EVENT_LABEL[kind]} onChange={(e) => setTitle(e.target.value)} />
       </label>
+      {checks.length > 0 && (
+        <div className="field-like">
+          <span>Sprawdź przed wysłaniem</span>
+          <Checks items={checks} />
+        </div>
+      )}
+      {(outgoing || kind === "response") && (
+        <div className="row">
+          {outgoing && (
+            <label className="field">
+              <span>Adresat</span>
+              <select value={addressee} onChange={(e) => setAddressee(e.target.value as Addressee | "")}>
+                <option value="">{kind === "appeal" ? `${ADDRESSEE_LABEL.council} (domyślnie)` : "nie wybrano"}</option>
+                {ADDRESSEES.map((a) => (
+                  <option key={a} value={a}>
+                    {ADDRESSEE_LABEL[a]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {(external || kind === "response") && (
+            <label className="field">
+              <span>{external ? "Nazwa organu" : "Organ, jeśli to nie spółdzielnia"}</span>
+              <input type="text" value={authority} placeholder="np. Urząd miasta, wydział środowiska" onChange={(e) => setAuthority(e.target.value)} />
+            </label>
+          )}
+        </div>
+      )}
       {(outgoing || kind === "response") && (
         <div className="row">
           <label className="field">
@@ -360,7 +408,7 @@ export function EventForm({
             <input
               type="file"
               multiple
-              accept=".pdf,image/*,.txt,.doc,.docx,.odt,.msg"
+              accept=".pdf,image/*,.txt,.doc,.docx,.odt,.msg,.eml"
               onChange={(e) => {
                 addFiles([...(e.target.files ?? [])]);
                 e.target.value = ""; // the same file can be picked again after removing it
@@ -378,6 +426,20 @@ export function EventForm({
           {!files.length && <span className="muted">albo upuść je tutaj</span>}
         </div>
       </div>
+      {open.length > 0 && (
+        <fieldset>
+          <legend>Na które pisma to odpowiedź</legend>
+          {open.map((d) => (
+            <label key={d.id} className="radio">
+              <input type="checkbox" checked={!skipped.includes(d.id)} onChange={(e) => setSkipped((s) => (e.target.checked ? s.filter((x) => x !== d.id) : [...s, d.id]))} />
+              <span>
+                {d.label} (termin {formatDate(d.due)})
+              </span>
+            </label>
+          ))}
+          <div className="muted">Odznacz, gdy pismo tylko informuje, że sprawa jest w toku. Termin będzie wtedy biegł dalej.</div>
+        </fieldset>
+      )}
       <details className="more" open={moreOpen}>
         <summary>Więcej: inne daty{outgoing && people.length > 0 ? ", nadawca" : ""}</summary>
         <div className="more-body">
@@ -417,12 +479,15 @@ export function EventForm({
       </details>
       {outgoing && !event && (
         <fieldset>
-          <legend>Termin odpowiedzi spółdzielni</legend>
+          <legend>Termin odpowiedzi</legend>
           {rule && (
             <label className="radio">
               <input type="radio" checked={mode === "rule"} onChange={() => setMode("rule")} />
-              Z regulaminu: {plDays(rule.days)} ({rule.source})
+              Z regulaminu: {plCount(rule)} ({rule.source})
             </label>
+          )}
+          {!rule && (organOf(kind, addressee || undefined) === "council" || addressee === "assembly") && (
+            <div className="muted">Nie zapisano, ile czasu ma ten organ. Regułę ze statutu ustawisz w Regulaminach.</div>
           )}
           <label className="radio">
             <input type="radio" checked={mode === "days"} onChange={() => setMode("days")} />
@@ -458,7 +523,7 @@ export function EventForm({
           )}
           <div className="muted">
             {preview
-              ? `Spółdzielnia ma czas do ${formatDate(preview)}.`
+              ? `Czas na odpowiedź do ${formatDate(preview)}.`
               : mode === "none" || (mode === "days" && !days) || (mode === "date" && !due)
                 ? "Sprawa będzie oznaczona „bez terminu”, dopóki go nie ustawisz."
                 : ""}{" "}
@@ -664,11 +729,12 @@ export function PersonForm({ person, people, onClose, onSaved }: { person?: Pers
   const [proxyFor, setProxyFor] = useState(person?.proxyFor ?? "");
   const [proxyScope, setProxyScope] = useState(person?.proxyScope ?? "");
   const [note, setNote] = useState(person?.note ?? "");
+  const [address, setAddress] = useState(person?.address ?? "");
   const { busy, error, run } = useSubmit();
   const members = people.filter((p) => p.id !== person?.id);
   const save = () =>
     run(async () => {
-      await action("savePerson", { id: person?.id, name, role, proxyFor: role === "proxy" ? proxyFor || null : null, proxyScope: role === "proxy" ? proxyScope : null, note });
+      await action("savePerson", { id: person?.id, name, role, proxyFor: role === "proxy" ? proxyFor || null : null, proxyScope: role === "proxy" ? proxyScope : null, address, note });
       onSaved();
     });
   return (
@@ -708,6 +774,10 @@ export function PersonForm({ person, people, onClose, onSaved }: { person?: Pers
           </label>
         </>
       )}
+      <label className="field">
+        <span>Adres i kontakt (do nagłówka pism)</span>
+        <input type="text" value={address} onChange={(e) => setAddress(e.target.value)} />
+      </label>
       <label className="field">
         <span>Notatka</span>
         <input type="text" value={note} onChange={(e) => setNote(e.target.value)} />

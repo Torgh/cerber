@@ -31,3 +31,8 @@ export const fileUrl = (id: string) => `/api/files/${id}`;
 export async function demo(load: boolean): Promise<{ first?: number }> {
   return parse(await fetch("/api/demo", { method: load ? "POST" : "DELETE" }));
 }
+
+/** Fetches an act from the Sejm's API and saves it. */
+export async function downloadLaw(what: string, articles?: string[]): Promise<{ title: string; missing: string[]; updated: boolean }> {
+  return parse(await fetch("/api/laws", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ what, articles }) }));
+}

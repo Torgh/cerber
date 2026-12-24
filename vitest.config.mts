@@ -17,7 +17,7 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["lib/**/*.ts", "app/api/**/*.ts", "proxy.ts"],
-      exclude: ["**/*.test.ts", "lib/testUtils.ts"],
+      exclude: ["**/*.test.ts", "**/*.fixture.ts", "lib/testUtils.ts"],
       reporter: ["text-summary", "text", "json-summary"],
       // A little below today's numbers: CI fails when a change drops coverage noticeably.
       thresholds: { statements: 92, branches: 83, functions: 93, lines: 95 },

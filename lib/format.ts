@@ -1,9 +1,12 @@
 /** Cases as Markdown text, for the MCP server. */
 import { daysBetween, formatDate, plDays } from "./dates";
+import { ladder } from "./escalation";
 import { answeredShare, caseStatus, deadlineState, FLAG_LABEL, formalIssues, promiseMoves, type DeadlineState } from "./status";
 import {
+  ADDRESSEE_LABEL,
   BASIS_LABEL,
   CATEGORY_LABEL,
+  DECISION_LABEL,
   EVENT_ICON,
   EVENT_LABEL,
   METHOD_LABEL,
@@ -20,7 +23,7 @@ import {
 
 export function deadlineText(s: DeadlineState): string {
   const d = s.deadline;
-  const who = d.party === "coop" ? "spółdzielnia" : "ja";
+  const who = d.party === "me" ? "ja" : (d.authority ?? "spółdzielnia");
   const when =
     s.state === "done"
       ? daysBetween(d.due, d.doneAt!) > 0
@@ -31,7 +34,7 @@ export function deadlineText(s: DeadlineState): string {
       : s.state === "dropped"
         ? "– nieaktualny"
         : s.state === "late"
-          ? `⚠ PO TERMINIE od ${plDays(-s.left)}`
+          ? `⚠ PO TERMINIE od ${plDays(-s.left)}${s.chased ? " (ponaglone, liczy się termin nowszego pisma)" : ""}`
           : s.left === 0
             ? "mija DZIŚ"
             : `zostało ${plDays(s.left)}`;
@@ -64,7 +67,7 @@ export function caseLine(c: Case, today: string): string {
   const flags = st.flags.map((f) => FLAG_LABEL[f]).join(", ");
   const next = st.next ? ` · ${st.next.deadline.label}: ${formatDate(st.next.deadline.due)} (${st.next.left < 0 ? `${plDays(-st.next.left)} po terminie` : st.next.left === 0 ? "mija dziś" : `zostało ${plDays(st.next.left)}`})` : "";
   const outcome = c.stage === "closed" && c.outcome ? ` – ${OUTCOME_LABEL[c.outcome]}` : "";
-  return `#${c.id} ${c.title} [${STAGE_LABEL[c.stage]}${outcome}] ${CATEGORY_LABEL[c.category]}${next}${flags ? ` ⚑ ${flags}` : ""}`;
+  return `#${c.id} ${c.urgent ? "PILNE " : ""}${c.title} [${STAGE_LABEL[c.stage]}${outcome}] ${CATEGORY_LABEL[c.category]}${next}${flags ? ` ⚑ ${flags}` : ""}`;
 }
 
 /** Pass the database to name senders and related cases. */
@@ -83,7 +86,7 @@ export function caseText(c: Case, today: string, db?: Db): string {
   if (!c.events.length) lines.push("(brak zdarzeń)");
   for (const e of c.events) {
     const sender = e.senderId ? db?.people.find((p) => p.id === e.senderId) : undefined;
-    const meta = [e.method && METHOD_LABEL[e.method], e.reference && `sygn. ${e.reference}`, ...eventDates(e), sender && `nadawca: ${personText(db!, sender)}`]
+    const meta = [e.authority ? `${e.kind === "response" ? "od" : "do"}: ${e.authority}` : e.addressee && `do: ${ADDRESSEE_LABEL[e.addressee]}`, e.method && METHOD_LABEL[e.method], e.reference && `sygn. ${e.reference}`, ...eventDates(e), sender && `nadawca: ${personText(db!, sender)}`]
       .filter(Boolean)
       .join(", ");
     lines.push(`- ${e.date} ${EVENT_ICON[e.kind]} ${EVENT_LABEL[e.kind]}: ${e.title}${meta ? ` (${meta})` : ""} [event ${e.id}]`);
@@ -96,7 +99,8 @@ export function caseText(c: Case, today: string, db?: Db): string {
     for (const f of e.files) lines.push(`  📎 ${f.name} [file ${f.id}]${f.pages ? `, ${f.pages} str.` : ""}`);
     if (e.analysis) {
       lines.push(`  🤖 Analiza: ${e.analysis.summary}`);
-      for (const p of e.analysis.points ?? []) lines.push(`    - ${p.answered === "yes" ? "✓" : p.answered === "partly" ? "½" : "✗"} ${p.point}${p.note ? ` – ${p.note}` : ""}`);
+      for (const p of e.analysis.points ?? []) lines.push(`    - ${p.answered === "yes" ? "✓" : p.answered === "partly" ? "½" : "✗"} ${p.point}${p.note ? ` – ${p.note}` : ""}${p.basis ? ` [podstawa: ${p.basis}]` : ""}${p.reply ? `\n      do pisma: ${p.reply}` : ""}`);
+      if (e.analysis.decision) lines.push(`    - Rozstrzygnięcie: ${DECISION_LABEL[e.analysis.decision]}`);
       for (const i of e.analysis.issues ?? []) lines.push(`    - ⚠ ${i.text}${i.source ? ` (${i.source})` : ""}`);
       const f = e.analysis.formal;
       if (f) {
@@ -124,7 +128,7 @@ export function caseText(c: Case, today: string, db?: Db): string {
     lines.push(
       "",
       `⚑ Ostatnia odpowiedź (${reply!.date}) jest niepełna: załatwia ${sh.answered} z ${sh.total} punktów${sh.missing.length ? `, bez odpowiedzi: ${sh.missing.join("; ")}` : ""}. ` +
-        "Zaproponuj ponaglenie o brakujące punkty (save_draft) albo, jeśli użytkownik uzna sprawę za załatwioną, zamknięcie.",
+        "Przygotuj odpowiedź na pominięte punkty (suggest_reply, potem save_draft) albo, jeśli użytkownik uzna sprawę za załatwioną, zamknięcie.",
     );
   }
   if (st.flags.includes("stalled"))
@@ -132,9 +136,13 @@ export function caseText(c: Case, today: string, db?: Db): string {
   const formal = c.events.filter((e) => e.kind === "response" && formalIssues(e.analysis).length);
   if (formal.length)
     lines.push("", `⚑ Braki formalne odpowiedzi: ${formal.map((e) => `${e.date}${e.reference ? ` (${e.reference})` : ""}: ${formalIssues(e.analysis).join(", ")}`).join("; ")}.`);
+  if (db && c.stage !== "closed" && c.events.length) {
+    const l = ladder(db, c, today);
+    lines.push("", `Droga sprawy: ${l.steps.map((s) => `${s.state === "done" ? "✓ " : s.state === "now" ? "▶ " : ""}${s.label}${s.state === "next" && s.text ? ` (${s.text})` : ""}`).join(" → ")}${l.outside ? `; poza spółdzielnią: ${l.outside.name}, ${l.outside.when}` : ""}`);
+  }
   if (c.drafts.length) {
-    lines.push("", "## Projekty pism");
-    for (const d of c.drafts) lines.push(`- [${d.id}] ${d.title} (${d.at.slice(0, 10)})${d.sentAt ? ` – wysłany ${d.sentAt} [event ${d.sentEventId}]` : " – NIEWYSŁANY"}`);
+    lines.push("", "## Projekty pism (treść: get_draft, zmiana: save_draft z draft_id)");
+    for (const d of c.drafts) lines.push(`- [${d.id}] ${d.title} (${d.at.slice(0, 10)})${d.sentAt ? ` – wysłany ${d.sentAt} [event ${d.sentEventId}]` : " – NIEWYSŁANY"}${d.files?.length ? `, pliki: ${d.files.map((f) => `${f.name} [file ${f.id}]`).join(", ")}` : ""}`);
   }
   return lines.join("\n");
 }

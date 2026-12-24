@@ -165,6 +165,53 @@ describe("MCP server", () => {
     expect((await call("save_person", { delete: true })).isError).toBe(true);
   });
 
+  it("goes from a described problem to a checked letter, and up the ladder", async () => {
+    await call("save_coop", { name: "SM Testowa", address: "ul. Prosta 1", city: "Miasto" });
+    const started = await call("start_case", { title: "Iskrząca lampa", facts: "Lampa na klatce iskrzy od wczoraj.", files: [path.join(dir, "odpowiedz.pdf")] });
+    expect(started.text).toContain("PILNE");
+    expect(started.text).toContain("import_law");
+    expect(started.text).toContain("ZGŁOSZENIE USTERKI");
+    const id = Number(/#(\d+)/.exec(started.text)![1]);
+    const draft = /projektem \[(\S+)\]/.exec(started.text)![1];
+
+    const saved = await call("save_draft", { case_id: id, draft_id: draft, body: "Treść pisma. art. 99 Kodeksu cywilnego" });
+    expect(saved.text).toContain("art. 99 (Kodeks cywilny): dokumentu nie ma w bazie");
+    expect((await call("get_draft", { case_id: id, draft_id: draft })).text).toContain("Treść pisma.");
+    expect((await call("save_draft", { case_id: id, title: "bez treści" })).isError).toBe(true);
+    expect((await call("check_citations", { text: "art. 1 ustawy Prawo budowlane" })).text).toContain("✗ art. 1");
+
+    await call("send_draft", { case_id: id, draft_id: draft, date: "2026-01-05", reply_deadline: { days: 14, basis: "manual" } });
+    expect((await call("get_overview")).text).toMatch(/Pilne[\s\S]*Do przygotowania/);
+    expect((await call("suggest_reply", { case_id: id })).text).toContain("PONAGLENIE");
+
+    expect((await call("set_organ_rule", { organ: "council", reply: { months: 3, days: 14, source: "Statut § 24" } })).text).toContain("3 mies. + 14 dni");
+    await call("set_organ_rule", { organ: "board", appeal: { days: 14, source: "Statut § 23" } });
+    const interim = await call("add_event", { case_id: id, date: "2026-01-10", kind: "response", answers: [] });
+    expect(interim.text).toContain("Nadal otwarte");
+    const refusal = await call("add_event", { case_id: id, date: "2026-02-02", kind: "response" });
+    const ev = /zdarzenie (\S+) /.exec(refusal.text)![1];
+    const analysis = await call("save_analysis", { case_id: id, event_id: ev, summary: "Odmowa", decision: "refused", formal: { signer: "board" }, points: [{ point: "Naprawa", answered: "no", reply: "Proszę o naprawę." }] });
+    expect(analysis.text).toContain("Odwołanie do Rady Nadzorczej – 16 lut 2026");
+    expect((await call("suggest_reply", { case_id: id })).text).toMatch(/kind=appeal, addressee=council[\s\S]*Proszę o naprawę\./);
+    expect((await call("update_event", { case_id: id, event_id: ev, date: "2026-02-03" })).text).toContain("17 lut 2026");
+    expect((await call("get_case", { case_id: id })).text).toContain("Droga sprawy:");
+    expect((await call("set_filing_rule", { category: "documents", member_only: true, source: "§ 4" })).text).toContain("tylko członek");
+    const prompt = await client.getPrompt({ name: "co_nowego" });
+    expect(JSON.stringify(prompt.messages)).toContain("suggest_reply");
+  });
+
+  it("reads a saved .eml with its attachment", async () => {
+    const f = path.join(dir, "mail.eml");
+    fs.writeFileSync(
+      f,
+      ["From: Biuro <biuro@example.pl>", "Subject: Odpowiedz", "Content-Type: multipart/mixed; boundary=b", "", "--b", "Content-Type: text/plain", "", "Naprawa jutro.", "--b", 'Content-Type: application/pdf; name="pismo.pdf"', "Content-Transfer-Encoding: base64", "", Buffer.from(samplePdf("Pismo")).toString("base64"), "--b--", ""].join("\r\n"),
+    );
+    const r = await call("read_scan", { path: f });
+    expect(r.text).toContain("E-mail (.eml)");
+    expect(r.text).toContain("Naprawa jutro.");
+    expect(r.images).toBe(1);
+  });
+
   it("reports errors instead of crashing", async () => {
     const r = await call("get_case", { case_id: 404 });
     expect(r.isError).toBe(true);

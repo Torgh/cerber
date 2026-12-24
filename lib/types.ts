@@ -74,6 +74,19 @@ export const EVENT_KINDS = Object.keys(EVENT_LABEL) as EventKind[];
 /** Letters I send that the cooperative has to answer. */
 export const OUTGOING_KINDS: EventKind[] = ["submitted", "reminder", "appeal", "letter"];
 
+/** Who a letter is addressed to. The first four are the ladder inside the cooperative; "external" is an outside body. */
+export type Addressee = "admin" | "board" | "council" | "assembly" | "external";
+
+export const ADDRESSEE_LABEL: Record<Addressee, string> = {
+  admin: "Administracja osiedla",
+  board: "Zarząd",
+  council: "Rada Nadzorcza",
+  assembly: "Walne Zgromadzenie",
+  external: "organ zewnętrzny",
+};
+
+export const ADDRESSEES = Object.keys(ADDRESSEE_LABEL) as Addressee[];
+
 export type Method = "in_person" | "registered" | "email" | "epuap" | "mailbox" | "other";
 
 export const METHOD_LABEL: Record<Method, string> = {
@@ -94,11 +107,33 @@ export interface FileRef {
   pages?: number;
 }
 
+export interface AnalysisPoint {
+  point: string;
+  answered: "yes" | "partly" | "no";
+  /** For me; never goes into a letter. */
+  note?: string;
+  /** A paragraph ready for my next letter. */
+  reply?: string;
+  /** The rule behind it, as cited in the letter: "art. 8¹ ust. 1 ustawy o spółdzielniach mieszkaniowych". */
+  basis?: string;
+}
+
+export type Decision = "granted" | "partly" | "refused" | "none";
+
+export const DECISION_LABEL: Record<Decision, string> = {
+  granted: "uwzględnia żądanie",
+  partly: "uwzględnia częściowo",
+  refused: "odmowa",
+  none: "bez rozstrzygnięcia",
+};
+
 export interface Analysis {
   at: string;
   summary: string;
   /** Points of my letter and whether the reply answers them. */
-  points?: { point: string; answered: "yes" | "partly" | "no"; note?: string }[];
+  points?: AnalysisPoint[];
+  /** What the letter decides about my request. A refusal by an organ starts my time to appeal. */
+  decision?: Decision;
   /** Problems: rules quoted wrongly, missing legal instruction, contradictions… each with its source. */
   issues?: { text: string; source?: string }[];
   /** The form of the reply: who signed it, whether it gives reasons and says how to appeal. */
@@ -150,6 +185,12 @@ export interface CaseEvent {
   analysis?: Analysis;
   /** My letter sent from this draft (its full text). */
   draftId?: string;
+  /** Who my letter is addressed to. */
+  addressee?: Addressee;
+  /** The outside body my letter goes to, or the reply comes from ("Wydział Środowiska UM"). Not the cooperative. */
+  authority?: string;
+  /** An incomplete reply I decided to leave as it is (waiting for a promise, not worth another letter). */
+  accepted?: boolean;
 }
 
 export type Party = "coop" | "me";
@@ -181,8 +222,20 @@ export interface Deadline {
   doneEventId?: string;
   /** Not relevant any more (e.g. I decided not to appeal). */
   dropped?: boolean;
+  /** How `due` was counted from the event; when its date is corrected, the deadline moves with it. */
+  count?: Count;
+  /** The outside body that has to answer; undefined: the cooperative. */
+  authority?: string;
+  /** My time to appeal: met by the next letter of kind "appeal". */
+  appeal?: boolean;
   /** Earlier dates of the same promise, oldest first – each time it was moved. */
   history?: DeadlineMove[];
+}
+
+/** Calendar months first, then days. */
+export interface Count {
+  months?: number;
+  days: number;
 }
 
 export interface DeadlineMove {
@@ -198,7 +251,16 @@ export interface Draft {
   id: string;
   at: string;
   title: string;
+  /** "{data}" stands for the date of printing or sending. */
   body: string;
+  editedAt?: string;
+  /** What it becomes on the timeline, and for whom – filled in when it is marked as sent. */
+  kind?: EventKind;
+  addressee?: Addressee;
+  authority?: string;
+  senderId?: string;
+  /** To go with the letter (photos of the problem). */
+  files?: FileRef[];
   /** Sent on this date: the letter is the event sentEventId on the timeline. */
   sentAt?: string;
   sentEventId?: string;
@@ -210,6 +272,10 @@ export interface Case {
   category: Category;
   description?: string;
   stage: Stage;
+  /** A danger to people or property: first on the list. */
+  urgent?: boolean;
+  /** The kind of problem picked in the new-case form (lib/topics.ts). */
+  topic?: string;
   outcome?: Outcome;
   createdAt: string;
   updatedAt: string;
@@ -238,6 +304,8 @@ export interface Person {
   /** For a proxy: the member (person id) and what the power of attorney covers. */
   proxyFor?: string;
   proxyScope?: string;
+  /** Address and contact, as printed in the heading of a letter. */
+  address?: string;
   note?: string;
   demo?: boolean;
 }
@@ -268,7 +336,22 @@ export interface RulesDoc {
   importedAt: string;
   file?: FileRef;
   sections: RulesSection[];
+  /** An act downloaded from the Sejm's API. */
+  law?: LawInfo;
   demo?: boolean;
+}
+
+export interface LawInfo {
+  /** The act itself: "DU/2001/27". */
+  act: string;
+  /** The consolidated text these sections come from: "DU/2026/889", announced on `date`. */
+  text: string;
+  date: string;
+  /** Only chosen articles are stored, not the whole act. */
+  partial?: boolean;
+  /** Acts amending it that take effect after the consolidated text: the wording may have changed. */
+  amendedBy?: { act: string; date: string }[];
+  checkedAt: string;
 }
 
 /** "Rules say the cooperative answers a defect report within 14 days" – used to fill in new deadlines. */
@@ -276,6 +359,37 @@ export interface DeadlineRule {
   category: Category;
   days: number;
   source: string;
+  demo?: boolean;
+}
+
+/** What the statute says about an organ: how long it has to answer me, and how long I have to appeal from its decision. */
+export interface OrganRule {
+  organ: Organ;
+  reply?: Count & { source: string };
+  appeal?: Count & { source: string };
+  demo?: boolean;
+}
+
+export type Organ = "board" | "council" | "assembly";
+
+/** Formal requirements for letters of one category, from the rules. */
+export interface FilingRule {
+  category: Category;
+  memberOnly?: boolean;
+  /** "wzór z Załącznika nr 1". */
+  form?: string;
+  source: string;
+}
+
+/** The cooperative, for the heading of letters. */
+export interface Coop {
+  name: string;
+  address?: string;
+  /** "Administracja Osiedla …", when letters go there. */
+  adminName?: string;
+  adminAddress?: string;
+  /** The city written beside the date. */
+  city?: string;
   demo?: boolean;
 }
 
@@ -287,8 +401,11 @@ export interface Db {
   rules: RulesDoc[];
   deadlineRules: DeadlineRule[];
   people: Person[];
+  organRules: OrganRule[];
+  filingRules: FilingRule[];
+  coop?: Coop;
 }
 
 export function emptyDb(): Db {
-  return { version: 1, updatedAt: new Date(0).toISOString(), nextCaseId: 1, cases: [], rules: [], deadlineRules: [], people: [] };
+  return { version: 1, updatedAt: new Date(0).toISOString(), nextCaseId: 1, cases: [], rules: [], deadlineRules: [], people: [], organRules: [], filingRules: [] };
 }

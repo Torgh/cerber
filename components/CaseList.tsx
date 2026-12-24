@@ -27,7 +27,9 @@ function Item({ r, today, current, onSelect }: { r: Row; today: string; current:
     <li>
       <button className={`case-item${c.stage === "closed" ? " closed" : ""}`} aria-current={current} onClick={onSelect}>
         <span style={{ minWidth: 0 }}>
-          <span className="title">{c.title}</span>
+          <span className="title">
+            {c.urgent && <span className="chip late">pilne</span>} {c.title}
+          </span>
           <span className="meta" style={{ display: "block" }}>
             #{c.id} · {CATEGORY_LABEL[c.category]}
             {c.stage === "draft" ? ` · ${STAGE_LABEL.draft.toLowerCase()}` : last ? ` · ${formatDate(last.date).slice(0, 6)}` : ""}
