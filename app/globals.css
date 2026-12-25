@@ -1316,6 +1316,22 @@ textarea.letter {
   align-items: start;
 }
 
+.point-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 210px) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (max-width: 760px) {
+  .point-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .point-row > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
 .count-editor {
   display: flex;
   flex-wrap: wrap;

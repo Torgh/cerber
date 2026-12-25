@@ -142,6 +142,8 @@ export const DECISION_LABEL: Record<Decision, string> = {
 
 export interface Analysis {
   at: string;
+  /** Whose reading this is; without it Claude's. */
+  by?: "user";
   summary: string;
   /** Points of my letter and whether the reply answers them. */
   points?: AnalysisPoint[];

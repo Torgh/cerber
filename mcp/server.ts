@@ -61,6 +61,7 @@ Jak pracować:
   Termin odpowiedzi: jeśli kategoria ma regułę z regulaminu, zostanie użyta sama. Jeśli nie – poszukaj w regulaminie
   (search_rules) i podaj reply_deadline z paragrafem jako source; gdy regulamin nic nie mówi, ZAPYTAJ użytkownika
   i ustaw termin z basis "manual". Nigdy nie zakładaj domyślnej liczby dni.
+- Ocenę zapisaną przez użytkownika (get_case: „Ocena użytkownika”) szanuj: zmieniaj ją save_analysis tylko, gdy o to poprosi.
 - Odpowiedź spółdzielni (zwykle skan): add_event kind "response" z plikiem (files: ścieżki), potem read_document,
   przeanalizuj i zapisz save_analysis:
   • czy odpowiada na każdy punkt pisma użytkownika (points),

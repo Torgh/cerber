@@ -12,6 +12,7 @@ export type StepAction = { label: string } & (
   | { type: "deadline"; deadlineId?: string }
   | { type: "done"; deadlineId: string }
   | { type: "compose"; variant: LetterVariant }
+  | { type: "assess"; eventId: string }
   | { type: "accept"; eventId: string }
   | { type: "stage"; stage: Stage }
   | { type: "inbox"; itemId: string }
@@ -20,7 +21,7 @@ export type StepAction = { label: string } & (
 );
 
 /** Steps that change nothing by themselves: they open a draft or a form, so they can be started from another screen. */
-export const opensForm = (a: StepAction) => ["open-draft", "compose", "event", "deadline", "edit-case"].includes(a.type);
+export const opensForm = (a: StepAction) => ["open-draft", "compose", "event", "deadline", "assess", "edit-case"].includes(a.type);
 
 export interface Step {
   tone: "late" | "normal";
@@ -95,9 +96,10 @@ export function nextStep(c: Case, st: CaseStatus, rule?: DeadlineRule): Step | n
     return {
       tone: "normal",
       kicker: "Następny krok",
-      title: "Przeanalizuj odpowiedź",
-      text: "Claude przeczyta skan, sprawdzi go z regulaminem i wyłapie zobowiązania z datami.",
-      primary: ask(`Przeanalizuj odpowiedź spółdzielni w sprawie #${c.id} (Cerber).`),
+      title: "Przeczytaj odpowiedź",
+      text: "Zaznacz, co odpowiedź załatwia, kto ją podpisał i co obiecuje. Możesz też zlecić to Claude: przeczyta skan i sprawdzi go z regulaminem.",
+      primary: { type: "assess", label: "Oceń odpowiedź", eventId: st.toAnalyze.at(-1)! },
+      secondary: ask(`Przeanalizuj odpowiedź spółdzielni w sprawie #${c.id} (Cerber).`),
     };
   if (st.flags.includes("no-deadline")) {
     // The category rule is about letters to the administration and the Board only.
