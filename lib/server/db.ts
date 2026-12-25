@@ -42,12 +42,15 @@ async function withLock<T>(fn: () => Promise<T>): Promise<T> {
       await fs.writeFile(lock, `${process.pid} ${new Date().toISOString()}`, { flag: "wx" });
       break;
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      // Windows answers EPERM, not EEXIST, while the lock of the previous writer is just being deleted.
+      const code = (err as NodeJS.ErrnoException).code ?? "";
+      if (!["EEXIST", "EPERM", "EBUSY"].includes(code)) throw err;
       const stat = await fs.stat(lock).catch(() => undefined);
       if (stat && Date.now() - stat.mtimeMs > STALE_MS) {
         await fs.rm(lock, { force: true });
         continue;
       }
+      if (Date.now() > deadline && code !== "EEXIST") throw err;
       if (Date.now() > deadline) throw new Error("Baza jest zajęta przez inny zapis – spróbuj ponownie.");
       await sleep(30 + Math.random() * 50);
     }
