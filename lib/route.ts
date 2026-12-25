@@ -1,5 +1,5 @@
 /** The address of every screen, after "#": so that Back, a refresh and a second tab lead where the user was. */
-export type Tab = "cases" | "rules" | "stats";
+export type Tab = "cases" | "rules" | "stats" | "settings";
 
 export interface Route {
   tab: Tab;
@@ -11,7 +11,7 @@ export interface Route {
   list?: boolean;
 }
 
-const NAMES: Record<Exclude<Tab, "cases">, string> = { rules: "regulaminy", stats: "statystyki" };
+const NAMES: Record<Exclude<Tab, "cases">, string> = { rules: "regulaminy", stats: "statystyki", settings: "ustawienia" };
 
 export function toHash(r: Route): string {
   if (r.tab !== "cases") return `#${NAMES[r.tab]}`;

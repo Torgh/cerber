@@ -265,11 +265,10 @@ export function CoopCard({ app }: { app: AppState }) {
   const [saved, setSaved] = useState(false);
   const { busy, error, run } = useSubmit();
   return (
-    <details className="card">
-      <summary>
-        <strong>Dane do nagłówka pism</strong> <span className="muted">{coop?.name ?? "nie uzupełniono"}</span>
-      </summary>
-      <div className="row" style={{ marginTop: 10 }}>
+    <section id="setup-coop" className="card settings">
+      <h2>Spółdzielnia</h2>
+      <p className="muted">Trafia do nagłówka każdego pisma, a e-maile służą do wysyłki.</p>
+      <div className="row">
         {COOP_FIELDS.map(([k, label]) => (
           <label key={k} className="field" style={{ flex: "1 1 260px" }}>
             <span>{label}</span>
@@ -287,7 +286,7 @@ export function CoopCard({ app }: { app: AppState }) {
       {error && <div className="error">{error}</div>}
       <button
         className="btn small primary"
-        style={{ marginTop: 10 }}
+        style={{ justifySelf: "start" }}
         disabled={busy}
         onClick={() =>
           run(async () => {
@@ -299,6 +298,6 @@ export function CoopCard({ app }: { app: AppState }) {
       >
         {saved ? "Zapisano" : "Zapisz"}
       </button>
-    </details>
+    </section>
   );
 }

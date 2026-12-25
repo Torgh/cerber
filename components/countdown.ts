@@ -14,6 +14,9 @@ export interface Countdown {
   barTone?: Tone;
 }
 
+/** Words in place of the number: set smaller, in the text font. */
+export const isWord = (x: Countdown) => /\p{L}/u.test(x.num);
+
 /** When a deadline's clock started: the event it counts from, else the case's creation. */
 export function deadlineStart(c: Case, d: Deadline): string {
   return c.events.find((e) => e.id === d.fromEventId)?.date ?? c.createdAt.slice(0, 10);
@@ -30,10 +33,10 @@ export function countdownOf(c: Case, st: CaseStatus, today: string): Countdown {
   const n = st.next;
   if (n?.state === "late")
     return { num: `+${-n.left}`, what: n.deadline.party === "me" ? "mój termin minął" : "dni po terminie", tone: "late", used: 1, barTone: "late" };
-  if (st.flags.includes("to-analyze")) return { num: "skan", what: "do przeczytania", tone: "info" };
-  if (st.flags.includes("no-deadline")) return { num: "?", what: "ustaw termin", tone: "soon" };
-  if (st.flags.includes("draft-unsent") && !(n?.state === "soon")) return { num: "pismo", what: "do wysłania", tone: "info" };
-  if (st.flags.includes("incomplete")) return { num: "½", what: "niepełna odpowiedź", tone: "soon" };
+  if (st.flags.includes("to-analyze")) return { num: "do oceny", what: "odpowiedź", tone: "info" };
+  if (st.flags.includes("no-deadline")) return { num: "brak terminu", what: "ustaw go", tone: "soon" };
+  if (st.flags.includes("draft-unsent") && !(n?.state === "soon")) return { num: "do wysłania", what: "projekt pisma", tone: "info" };
+  if (st.flags.includes("incomplete")) return { num: "niepełna", what: "odpowiedź", tone: "soon" };
   if (st.flags.includes("stalled")) return { num: String(st.idleDays), what: "dni bez ruchu", tone: "soon" };
   if (n) {
     const mine = n.deadline.party === "me";
@@ -45,8 +48,8 @@ export function countdownOf(c: Case, st: CaseStatus, today: string): Countdown {
       barTone: n.state === "soon" ? "soon" : "info",
     };
   }
-  if (c.stage === "draft") return { num: "—", what: "szkic", tone: "muted" };
-  return { num: "—", what: "bez terminów", tone: "muted" };
+  if (c.stage === "draft") return { num: "szkic", what: "niezłożony", tone: "muted" };
+  return { num: "w toku", what: "bez terminu", tone: "muted" };
 }
 
 /** "do 16 paź · 14 dni od 02 paź" */

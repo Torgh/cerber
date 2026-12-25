@@ -4,14 +4,14 @@ import { formatDate, plural } from "@/lib/dates";
 import type { TrashItem } from "@/lib/types";
 import { action, loadCopies, restoreBackup, restoreCopy, type Restored } from "./api";
 import type { AppState } from "./App";
-import { Modal, useSubmit } from "./forms";
-import { ReminderForm } from "./ReminderForm";
+import { ask } from "./ask";
+import { useSubmit } from "./forms";
 
 const TRASH_DAYS = 30;
 const daysLeft = (x: TrashItem, now: number) => Math.max(0, Math.ceil(TRASH_DAYS - (now - Date.parse(x.at)) / 86_400_000));
 
-/** "Kopia i kosz": the backup with the scans, going back to one, and what was deleted lately. */
-export function DataDialog({ app, onClose }: { app: AppState; onClose: () => void }) {
+/** The backup with the scans, going back to one, and what was deleted lately. */
+export function DataSections({ app }: { app: AppState }) {
   const [copies, setCopies] = useState<{ name: string; at: string }[]>([]);
   const [copy, setCopy] = useState("");
   const [done, setDone] = useState("");
@@ -29,8 +29,9 @@ export function DataDialog({ app, onClose }: { app: AppState; onClose: () => voi
   }, [updatedAt]);
   const trash = [...app.db.trash].reverse();
 
-  const restore = (what: string, fn: () => Promise<Restored>) => {
-    if (!confirm(`Przywrócić ${what}? Zastąpi wszystkie obecne dane (spraw: ${app.db.cases.length}). Obecny stan zostanie zapisany w kopiach, więc będzie można do niego wrócić.`)) return;
+  const restore = async (what: string, fn: () => Promise<Restored>) => {
+    const text = `Zastąpi wszystkie obecne dane (spraw: ${app.db.cases.length}). Obecny stan zostanie zapisany w kopiach, więc będzie można do niego wrócić.`;
+    if (!(await ask({ title: `Przywrócić ${what}?`, text, yes: "Przywróć kopię", danger: true }))) return;
     void run(async () => {
       setDone("");
       const r = await fn();
@@ -40,9 +41,9 @@ export function DataDialog({ app, onClose }: { app: AppState; onClose: () => voi
   };
 
   return (
-    <Modal title="Kopia i kosz" onClose={onClose}>
-      <section className="data-part">
-        <h3>Kopia zapasowa</h3>
+    <>
+      <section className="card settings">
+        <h2>Kopia zapasowa</h2>
         <p className="muted">Jeden plik .zip ze wszystkimi sprawami, regulaminami i skanami. Trzymaj go poza tym komputerem. Zawiera dane osobowe i nie jest zaszyfrowany.</p>
         <div className="inbox-drop">
           <a className="btn small primary" href="/api/backup">
@@ -57,7 +58,7 @@ export function DataDialog({ app, onClose }: { app: AppState; onClose: () => voi
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 e.target.value = "";
-                if (file) restore(`kopię „${file.name}”`, () => restoreBackup(file));
+                if (file) void restore(`kopię „${file.name}”`, () => restoreBackup(file));
               }}
             />
           </label>
@@ -75,7 +76,7 @@ export function DataDialog({ app, onClose }: { app: AppState; onClose: () => voi
                   </option>
                 ))}
               </select>
-              <button className="btn small" disabled={busy || !copy} onClick={() => restore("wybraną kopię", () => restoreCopy(copy))}>
+              <button className="btn small" disabled={busy || !copy} onClick={() => void restore("wybraną kopię", () => restoreCopy(copy))}>
                 Przywróć
               </button>
             </div>
@@ -83,8 +84,8 @@ export function DataDialog({ app, onClose }: { app: AppState; onClose: () => voi
         )}
         {done && <p role="status">{done}</p>}
       </section>
-      <section className="data-part">
-        <h3>Kosz{trash.length ? ` · ${trash.length}` : ""}</h3>
+      <section className="card settings">
+        <h2>Kosz{trash.length ? ` · ${trash.length}` : ""}</h2>
         {trash.length ? (
           <>
             <ul className="trash">
@@ -115,13 +116,13 @@ export function DataDialog({ app, onClose }: { app: AppState; onClose: () => voi
               className="btn small danger"
               style={{ justifySelf: "start" }}
               disabled={busy}
-              onClick={() =>
-                confirm(`Usunąć na zawsze to, co jest w koszu (${trash.length}), razem z plikami? Tego nie da się cofnąć.`) &&
-                run(async () => {
+              onClick={async () => {
+                if (!(await ask({ title: "Opróżnić kosz?", text: `Rzeczy w koszu (${trash.length}) znikną na zawsze, razem z plikami. Tego nie da się cofnąć.`, yes: "Usuń na zawsze", danger: true }))) return;
+                await run(async () => {
                   await action("emptyTrash", {});
                   await app.reload();
-                })
-              }
+                });
+              }}
             >
               Opróżnij kosz
             </button>
@@ -130,13 +131,7 @@ export function DataDialog({ app, onClose }: { app: AppState; onClose: () => voi
           <p className="muted">Pusto. Usunięte sprawy, zdarzenia, projekty i pliki czekają tu {TRASH_DAYS} dni.</p>
         )}
       </section>
-      <ReminderForm />
       {error && <div className="error">{error}</div>}
-      <div className="actions">
-        <button className="btn" onClick={onClose}>
-          Zamknij
-        </button>
-      </div>
-    </Modal>
+    </>
   );
 }

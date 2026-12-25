@@ -40,6 +40,7 @@ import {
   ROLE_LABEL,
 } from "@/lib/types";
 import { action, fileUrl, upload } from "./api";
+import { ask } from "./ask";
 
 const FOCUSABLE = "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, a[href]";
 
@@ -55,6 +56,9 @@ export function CancelButton() {
   );
 }
 
+/** Open dialogs, the top one last: only that one answers the keyboard. */
+const stack: object[] = [];
+
 /** A dialog that keeps the focus inside and asks before Escape, "Anuluj" or a click beside it throws away typed text. */
 export function Modal({
   title,
@@ -69,15 +73,15 @@ export function Modal({
   /** Takes files dropped on the dialog. */
   onFiles?: (files: File[]) => void;
   initiallyDirty?: boolean;
-  /** "split": something to look at beside the form. */
-  size?: "split";
+  /** "split": something to look at beside the form; "small": a question. */
+  size?: "split" | "small";
   children: React.ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const dirty = useRef(initiallyDirty);
   const [opener] = useState(() => document.activeElement);
-  const dismiss = () => {
-    if (!dirty.current || confirm("Zamknąć bez zapisywania? Wpisane zmiany przepadną.")) onClose();
+  const dismiss = async () => {
+    if (!dirty.current || (await ask({ title: "Zamknąć bez zapisywania?", text: "Wpisane zmiany przepadną.", yes: "Odrzuć zmiany", no: "Wróć do edycji", danger: true }))) onClose();
   };
 
   useEffect(() => {
@@ -89,8 +93,17 @@ export function Modal({
   }, [opener]);
 
   useEffect(() => {
+    stack.push(box);
+    return () => void stack.splice(stack.indexOf(box), 1);
+  }, []);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") return dismiss();
+      if (stack.at(-1) !== box) return;
+      if (e.key === "Escape") {
+        e.stopImmediatePropagation(); // the dialog under this one must not close with it
+        return void dismiss();
+      }
       if (e.key !== "Tab") return;
       const all = [...box.current!.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length);
       const first = all[0];
@@ -109,7 +122,7 @@ export function Modal({
   return (
     <div
       className="modal-backdrop"
-      onMouseDown={(e) => e.target === e.currentTarget && dismiss()}
+      onMouseDown={(e) => e.target === e.currentTarget && void dismiss()}
       onDrop={(e) => {
         if (!onFiles || !e.dataTransfer.files.length) return;
         e.preventDefault();
@@ -735,13 +748,13 @@ export function DeadlineForm({
           <>
             <button
               className="btn danger spacer"
-              onClick={() =>
-                confirm("Usunąć ten termin?") &&
-                run(async () => {
+              onClick={async () => {
+                if (!(await ask({ title: "Usunąć ten termin?", text: `„${deadline.label}”. Termin nie trafia do kosza.`, yes: "Usuń termin", danger: true }))) return;
+                await run(async () => {
                   await action("deleteDeadline", { caseId: c.id, deadlineId: deadline.id });
                   onSaved();
-                })
-              }
+                });
+              }}
             >
               Usuń
             </button>
@@ -834,13 +847,13 @@ export function PersonForm({ person, people, onClose, onSaved }: { person?: Pers
         {person && (
           <button
             className="btn danger spacer"
-            onClick={() =>
-              confirm(`Usunąć ${person.name}? Pisma zostaną bez nadawcy.`) &&
-              run(async () => {
+            onClick={async () => {
+              if (!(await ask({ title: `Usunąć: ${person.name}?`, text: "Pisma tej osoby zostaną bez nadawcy.", yes: "Usuń osobę", danger: true }))) return;
+              await run(async () => {
                 await action("deletePerson", { id: person.id });
                 onSaved();
-              })
-            }
+              });
+            }}
           >
             Usuń
           </button>

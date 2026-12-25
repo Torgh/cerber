@@ -1,16 +1,17 @@
 "use client";
 import { useState } from "react";
 import { LAWS } from "@/lib/laws";
+import type { Tab } from "@/lib/route";
 import { setupItems, type SetupKey } from "@/lib/setup";
 import { downloadLaw } from "./api";
 import type { AppState } from "./App";
 import { useSubmit } from "./forms";
 
 const HIDDEN = "cerber-setup-hidden";
-const TARGET: Record<Exclude<SetupKey, "laws">, { tab: "rules" | "stats"; id: string }> = {
-  coop: { tab: "rules", id: "setup-coop" },
-  email: { tab: "rules", id: "setup-coop" },
-  people: { tab: "stats", id: "setup-people" },
+const TARGET: Record<Exclude<SetupKey, "laws">, { tab: Tab; id: string }> = {
+  coop: { tab: "settings", id: "setup-coop" },
+  email: { tab: "settings", id: "setup-coop" },
+  people: { tab: "settings", id: "setup-people" },
   rules: { tab: "rules", id: "setup-docs" },
   deadlines: { tab: "rules", id: "setup-deadlines" },
   organs: { tab: "rules", id: "setup-organs" },

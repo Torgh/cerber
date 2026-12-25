@@ -1,16 +1,18 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { parseHash, toHash, type Route } from "@/lib/route";
+import { parseHash, toHash, type Route, type Tab } from "@/lib/route";
 import { caseRank, caseStatus } from "@/lib/status";
 import { needsAction, type StepAction } from "@/lib/nextStep";
 import type { InboxItem, Db, TrashItem } from "@/lib/types";
 import { action, demo, loadState, routine } from "./api";
 import CaseList from "./CaseList";
 import CaseView from "./CaseView";
-import { DataDialog } from "./DataDialog";
+import { ask } from "./ask";
+import { Confirm } from "./Confirm";
 import { NewCase } from "./letters";
-import { Auto, Book, Chart, List, Moon, Sun } from "./icons";
+import { Book, Chart, Gear, List } from "./icons";
 import RulesView from "./RulesView";
+import SettingsView from "./SettingsView";
 import { StartWizard } from "./StartWizard";
 import StatsView from "./StatsView";
 import TodayView from "./TodayView";
@@ -26,16 +28,14 @@ export interface AppState {
   mailFrom: string | null;
   /** Shows a case, from any tab, and starts a step of it. */
   openCase: (id: number, step?: StepAction) => void;
-  /** Opens another tab at one of its sections. */
   /** Starts a new case from something in the inbox. */
   newCase: (from: InboxItem) => void;
-  openTab: (tab: "rules" | "stats", section: string) => void;
+  /** Opens another tab at one of its sections. */
+  openTab: (tab: Tab, section: string) => void;
 }
 
 /** How long "Cofnij" stays after something was deleted. */
 const UNDO_MS = 12_000;
-
-const THEME_LABEL = { system: "Motyw: jak w systemie", light: "Motyw: jasny", dark: "Motyw: ciemny" } as const;
 
 export default function App() {
   const [start, setStart] = useState<{ id: number; step: StepAction } | null>(null);
@@ -51,12 +51,11 @@ export default function App() {
   const lastCases = useRef<Route>({ tab: "cases" });
   const [creating, setCreating] = useState<boolean | InboxItem>(false);
   const [starting, setStarting] = useState(false);
-  const [showData, setShowData] = useState(false);
   /** What was just deleted, here or by Claude. */
   const [undo, setUndo] = useState<TrashItem | null>(null);
   const lastDeleted = useRef<string | null>(null);
   const [demoBusy, setDemoBusy] = useState(false);
-  const [theme, cycleTheme] = useTheme();
+  const [theme, setTheme] = useTheme();
   const detail = useRef<HTMLElement>(null);
   // Another case starts at its top, not where the previous one was left.
   useEffect(() => {
@@ -162,12 +161,12 @@ export default function App() {
   }, [state]);
 
   const runDemo = async (load: boolean) => {
-    if (!load && !confirm("Usunąć dane demo? Twoje własne sprawy i regulaminy zostaną.")) return;
+    if (!load && !(await ask({ title: "Usunąć dane demo?", text: "Twoje własne sprawy i regulaminy zostaną.", yes: "Usuń demo", danger: true }))) return;
     setDemoBusy(true);
     try {
       const r = await demo(load);
       await reload();
-      select(load ? (r.first ?? null) : null);
+      if (load || tab === "cases") select(load ? (r.first ?? null) : null);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -176,7 +175,7 @@ export default function App() {
   };
 
   const caseTitle = state?.db.cases.find((c) => c.id === selected)?.title;
-  const screen = tab === "rules" ? "Regulaminy" : tab === "stats" ? "Zestawienie" : caseTitle ? `#${selected} ${caseTitle}` : "Na dziś";
+  const screen = tab === "rules" ? "Regulaminy" : tab === "stats" ? "Statystyki" : tab === "settings" ? "Ustawienia" : caseTitle ? `#${selected} ${caseTitle}` : list ? "Sprawy" : "Na dziś";
   const ready = !!state; // the page sets its own title while it loads
   useEffect(() => {
     if (ready) document.title = `${screen} · Cerber`;
@@ -200,7 +199,6 @@ export default function App() {
   const app: AppState = { ...state, reload, openCase, newCase: setCreating, openTab };
   const current = state.db.cases.find((c) => c.id === selected);
   const hasDemo = state.db.cases.some((c) => c.demo) || state.db.rules.some((r) => r.demo);
-  const hasOwn = state.db.cases.some((c) => !c.demo);
   const todo = rows.filter((r) => needsAction(r.c, r.s)).length;
 
   return (
@@ -217,14 +215,14 @@ export default function App() {
           <Book />
           <span>Regulaminy</span>
         </button>
-        <button className="rail-btn" aria-label="Zestawienie i osoby" title="Zestawienie i osoby" aria-current={tab === "stats" ? "page" : undefined} onClick={() => go({ tab: "stats" })}>
+        <button className="rail-btn" aria-label="Statystyki" title="Statystyki" aria-current={tab === "stats" ? "page" : undefined} onClick={() => go({ tab: "stats" })}>
           <Chart />
-          <span>Zestawienie</span>
+          <span>Statystyki</span>
         </button>
         <span className="spacer" />
-        <button className="rail-btn" aria-label={THEME_LABEL[theme]} title={THEME_LABEL[theme]} onClick={cycleTheme}>
-          {theme === "light" ? <Sun /> : theme === "dark" ? <Moon /> : <Auto />}
-          <span>Motyw</span>
+        <button className="rail-btn" aria-label="Ustawienia" title="Ustawienia" aria-current={tab === "settings" ? "page" : undefined} onClick={() => go({ tab: "settings" })}>
+          <Gear />
+          <span>Ustawienia</span>
         </button>
       </nav>
 
@@ -233,13 +231,10 @@ export default function App() {
           <CaseList
             rows={rows}
             today={state.today}
-            dataDir={state.dataDir}
             selected={selected}
             waiting={state.db.inbox.length}
             onSelect={select}
             onNew={() => setCreating(true)}
-            onData={() => setShowData(true)}
-            demo={{ show: hasDemo || !hasOwn, has: hasDemo, busy: demoBusy, run: runDemo }}
           />
           <section className="detail" ref={detail}>
             {error && <div className="error">{error}</div>}
@@ -254,12 +249,13 @@ export default function App() {
                 onStart={() => setStarting(true)}
                 onList={() => go({ tab: "cases", list: true })}
                 demo={hasDemo || demoBusy ? undefined : () => void runDemo(true)}
+                dropDemo={hasDemo && !demoBusy ? () => void runDemo(false) : undefined}
               />
             )}
           </section>
         </div>
       ) : (
-        <div className="main single">{tab === "rules" ? <RulesView app={app} /> : <StatsView app={app} />}</div>
+        <div className="main single">{tab === "rules" ? <RulesView app={app} /> : tab === "stats" ? <StatsView app={app} /> : <SettingsView app={app} theme={theme} onTheme={setTheme} demo={{ has: hasDemo, busy: demoBusy, run: (load) => void runDemo(load) }} />}</div>
       )}
       {undo && (
         <div className="toast" role="status">
@@ -279,7 +275,6 @@ export default function App() {
           </button>
         </div>
       )}
-      {showData && <DataDialog app={app} onClose={() => setShowData(false)} />}
       {starting && (
         <StartWizard
           app={app}
@@ -303,6 +298,7 @@ export default function App() {
           }}
         />
       )}
+      <Confirm />
     </div>
   );
 }

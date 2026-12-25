@@ -31,24 +31,6 @@ export const Book = (p: P) => (
     <path d="M9 11h6M9 15h6" />
   </Svg>
 );
-export const Sun = (p: P) => (
-  <Svg {...p}>
-    <circle cx="12" cy="12" r="4" />
-    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-  </Svg>
-);
-export const Moon = (p: P) => (
-  <Svg {...p}>
-    <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" />
-  </Svg>
-);
-export const Auto = (p: P) => (
-  <Svg {...p}>
-    <circle cx="12" cy="12" r="8" />
-    <path d="M12 4v16" />
-    <path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor" />
-  </Svg>
-);
 export const Flask = (p: P) => (
   <Svg {...p}>
     <path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3" />
@@ -128,6 +110,13 @@ export const More = (p: P) => (
 export const Chevron = (p: P) => (
   <Svg {...p}>
     <path d="m9 6 6 6-6 6" />
+  </Svg>
+);
+export const Gear = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+    <circle cx="15" cy="7" r="2" />
+    <circle cx="9" cy="17" r="2" />
   </Svg>
 );
 export const Back = (p: P) => (

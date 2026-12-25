@@ -5,9 +5,10 @@ import { searchRules } from "@/lib/rules";
 import { CATEGORIES, CATEGORY_LABEL, RULES_KIND_LABEL, type Category, type RulesDoc, type RulesKind } from "@/lib/types";
 import { action, fileUrl, upload } from "./api";
 import type { AppState } from "./App";
+import { ask } from "./ask";
 import { CancelButton, Modal } from "./forms";
 import { Clip } from "./icons";
-import { CoopCard, FilingRules, LawsCard, OrganRules } from "./RuleSettings";
+import { FilingRules, LawsCard, OrganRules } from "./RuleSettings";
 
 function ImportForm({ docs, onClose, onSaved }: { docs: RulesDoc[]; onClose: () => void; onSaved: () => void }) {
   const [title, setTitle] = useState("");
@@ -202,9 +203,6 @@ export default function RulesView({ app }: { app: AppState }) {
           <OrganRules app={app} />
         </div>
         <FilingRules app={app} />
-        <div id="setup-coop">
-          <CoopCard app={app} />
-        </div>
         <h2 id="setup-docs" className="label" style={{ margin: "8px 0 0" }}>Dokumenty</h2>
         {!docs.length && <p className="muted">Nie wczytano jeszcze żadnego dokumentu. Zacznij od statutu spółdzielni.</p>}
         {docs.map((d) => (
@@ -225,7 +223,7 @@ export default function RulesView({ app }: { app: AppState }) {
                 <button
                   className="btn small danger"
                   onClick={async () => {
-                    if (!confirm(`Usunąć „${d.title}”?`)) return;
+                    if (!(await ask({ title: `Usunąć „${d.title}”?`, text: "Dokument nie trafia do kosza. Pisma, które go powołują, stracą potwierdzenie przepisów.", yes: "Usuń dokument", danger: true }))) return;
                     await action("deleteRules", { id: d.id });
                     await app.reload();
                   }}

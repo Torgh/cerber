@@ -4,6 +4,7 @@ import { formatDate } from "@/lib/dates";
 import { claimTotal, costsOf, money, observationsOf, parseMoney, SUIT_SOURCE } from "@/lib/records";
 import { COST_LABEL, type Case, type CostKind, type Deadline } from "@/lib/types";
 import { action, fileUrl, upload } from "./api";
+import { Fold } from "./Fold";
 import { CancelButton, Modal, useSubmit } from "./forms";
 import * as I from "./icons";
 
@@ -103,7 +104,7 @@ export function ObservationForm({ c, today, onClose, onSaved }: FormProps) {
         </label>
       </div>
       <label className="field">
-        <span>Uwagi (np. czym mierzono, kto widział; trafią do zestawienia)</span>
+        <span>Uwagi (np. czym mierzono, kto widział; trafią do wydruku sprawy)</span>
         <input type="text" value={v.note} onChange={set("note")} />
       </label>
       {error && <div className="error">{error}</div>}
@@ -269,9 +270,9 @@ export function RecordsPanel({ c, onAdd, onClaim, act }: { c: Case; onAdd: (kind
           </button>
         </div>
       )}
-      <div className="panel records">
+      <Fold title="Obserwacje i koszty" note={[seen.length && `wpisy: ${seen.length}`, costs.length && money(claimTotal(c))].filter(Boolean).join(", ") || "brak"} className="records">
         <div className="records-head">
-          <h2 className="label">Obserwacje{seen.length ? ` · ${seen.length}` : ""}</h2>
+          <h3>Obserwacje</h3>
           <button className="btn link" onClick={() => onAdd("observation")}>
             + Dodaj
           </button>
@@ -296,7 +297,7 @@ export function RecordsPanel({ c, onAdd, onClaim, act }: { c: Case; onAdd: (kind
             ))}
           </ul>
         ) : (
-          <p className="muted">Notuj to, co się powtarza: temperaturę, hałas, awarie windy. Tabela trafi do zestawienia i do skargi.</p>
+          <p className="muted">Notuj to, co się powtarza: temperaturę, hałas, awarie windy. Tabela trafi do wydruku sprawy i do skargi.</p>
         )}
         {seen.length > SHOWN && (
           <button className="btn link" onClick={() => setAll(!all)}>
@@ -304,7 +305,7 @@ export function RecordsPanel({ c, onAdd, onClaim, act }: { c: Case; onAdd: (kind
           </button>
         )}
         <div className="records-head">
-          <h2 className="label">Koszty i szkody</h2>
+          <h3>Koszty i szkody</h3>
           <button className="btn link" onClick={() => onAdd("cost")}>
             + Dodaj
           </button>
@@ -347,7 +348,7 @@ export function RecordsPanel({ c, onAdd, onClaim, act }: { c: Case; onAdd: (kind
         ) : (
           <p className="muted">Wydatki, szkody i zwroty z rachunkami. Cerber policzy sumę do roszczenia.</p>
         )}
-      </div>
+      </Fold>
     </>
   );
 }
