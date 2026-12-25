@@ -31,6 +31,16 @@ function run(db: Db, op: unknown, a: any): unknown {
       return ops.linkEvents(db, a.caseId, a.eventId, a.otherCaseId, a.otherEventId);
     case "removeFile":
       return ops.removeFile(db, a.caseId, a.eventId, a.fileId);
+    case "noteCall":
+      return ops.noteCall(db, a.caseId, a.call);
+    case "addObservation":
+      return ops.addObservation(db, a.caseId, a.observation);
+    case "deleteObservation":
+      return ops.deleteObservation(db, a.caseId, a.id);
+    case "deleteCost":
+      return ops.deleteCost(db, a.caseId, a.id);
+    case "addSuitDeadline":
+      return ops.addSuitDeadline(db, a.caseId, a.suit);
     case "addDeadline":
       return ops.addDeadline(db, a.caseId, a.deadline, today());
     case "updateDeadline":

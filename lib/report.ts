@@ -5,8 +5,9 @@
  */
 import { daysBetween, formatDate, plDays } from "./dates";
 import { eventDates, personText } from "./format";
+import { claimTotal, costsOf, money, observationsOf } from "./records";
 import { deadlineState, formalIssues, pointLabel, promiseMoves } from "./status";
-import { CATEGORY_LABEL, EVENT_LABEL, METHOD_LABEL, OUTCOME_LABEL, OUTGOING_KINDS, STAGE_LABEL, type Case, type Db } from "./types";
+import { CATEGORY_LABEL, COST_LABEL, EVENT_LABEL, METHOD_LABEL, OUTCOME_LABEL, OUTGOING_KINDS, STAGE_LABEL, type Case, type Db } from "./types";
 
 type Block = { h: string } | { p: string } | { list: string[] } | { table: { head: string[]; rows: string[][] } };
 
@@ -83,6 +84,19 @@ function blocks(c: Case, db: Db, today: string, outside = false): Block[] {
         return `${who}: ${d.label} – ${state}${d.source ? ` (${d.source})` : ""}.${moves}`;
       }),
     });
+  }
+
+  const seen = observationsOf(c);
+  if (seen.length) {
+    out.push({ h: "Obserwacje" });
+    out.push({ table: { head: ["Data", "Godzina", "Co", "Wartość", "Uwagi"], rows: seen.map((x) => [formatDate(x.date), x.time ?? "", x.what, x.value ?? "", x.note ?? ""]) } });
+  }
+
+  const costs = costsOf(c);
+  if (costs.length) {
+    out.push({ h: "Koszty i szkody" });
+    out.push({ table: { head: ["Data", "Rodzaj", "Za co", "Kwota", "Dowód"], rows: costs.map((x) => [formatDate(x.date), COST_LABEL[x.kind], x.label, money(x.amount), x.file ? x.file.name : ""]) } });
+    out.push({ p: `Do zwrotu: ${money(claimTotal(c))}` });
   }
 
   const unanswered = c.events.flatMap((e) =>

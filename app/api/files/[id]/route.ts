@@ -13,6 +13,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     let ref: FileRef | undefined;
     for (const c of db.cases) for (const e of c.events) ref ??= e.files.find((f) => f.id === id);
     for (const c of db.cases) for (const d of c.drafts) ref ??= d.files?.find((f) => f.id === id);
+    for (const c of db.cases) for (const x of c.costs ?? []) if (x.file?.id === id) ref ??= x.file;
     for (const i of db.inbox) ref ??= i.files.find((f) => f.id === id);
     ref ??= db.rules.find((r) => r.file?.id === id)?.file;
     if (!ref) throw new OpError("Nie ma takiego pliku.", 404);

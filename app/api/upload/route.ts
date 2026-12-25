@@ -7,7 +7,7 @@ import type { FileRef } from "@/lib/types";
 
 /**
  * Changes with files, as multipart form data: "op" (addEvent | sendDraft | attachFiles |
- * startCase | attachDraftFiles | addRules), "args" (JSON)
+ * startCase | attachDraftFiles | addCost | addRules), "args" (JSON)
  * and the files under "files".
  */
 export async function POST(req: Request) {
@@ -40,6 +40,10 @@ export async function POST(req: Request) {
       if (op === "attachDraftFiles") {
         if (!stored.length) throw new ops.OpError("Nie wybrano plików.");
         return await mutate((db) => ops.updateDraft(db, args.caseId, args.draftId, { files: stored }));
+      }
+      if (op === "addCost") {
+        if (stored.length > 1) throw new ops.OpError("Do jednej kwoty dodaj jeden plik.");
+        return await mutate((db) => ops.addCost(db, args.caseId, { ...args.cost, file: stored[0] }));
       }
       if (op === "addRules") {
         const file = stored[0];

@@ -7,13 +7,14 @@
 import { deadlineFrom, formatDate, formatLong, plCount, plDays } from "./dates";
 import { excuseByKey, excuseSupport } from "./excuses";
 import { bestSender, filingRule, lastReply, nextRung, replyRule } from "./filing";
+import { claimTotal, costsOf, money } from "./records";
 import { scopedDb } from "./scope";
 import { answeredShare, askTask, caseStatus, formalIssues, promiseMoves } from "./status";
 import { fillTemplate } from "./template";
 import { provisionCite, provisionText, topicBasis, topicByKey, type Support } from "./topics";
 import { ADDRESSEE_LABEL, OUTGOING_KINDS, type Addressee, type AnalysisPoint, type Case, type CaseEvent, type Category, type Db, type Draft, type EventKind, type ExcuseKey, type Person } from "./types";
 
-export type LetterVariant = "reminder" | "missing" | "inquiry" | "form" | "board" | "council" | "assembly" | "outside";
+export type LetterVariant = "reminder" | "missing" | "inquiry" | "form" | "board" | "council" | "assembly" | "outside" | "claim";
 
 export const VARIANT_LABEL: Record<LetterVariant, string> = {
   reminder: "Ponaglenie, brak odpowiedzi",
@@ -24,9 +25,10 @@ export const VARIANT_LABEL: Record<LetterVariant, string> = {
   council: "Odwołanie lub skarga do Rady Nadzorczej",
   assembly: "Odwołanie do Walnego Zgromadzenia",
   outside: "Zawiadomienie organu zewnętrznego",
+  claim: "Wezwanie do zapłaty (koszty i szkody)",
 };
 
-export interface LetterDraft extends Pick<Draft, "title" | "body" | "kind" | "addressee" | "authority" | "cc" | "senderId" | "replyDays" | "meets" | "also"> {
+export interface LetterDraft extends Pick<Draft, "title" | "body" | "kind" | "addressee" | "authority" | "cc" | "senderId" | "replyDays" | "meets" | "also" | "claim"> {
   body: string;
 }
 
@@ -197,7 +199,7 @@ export interface ReplyOptions {
 export const JOINT_VARIANTS: LetterVariant[] = ["missing", "board", "council"];
 
 /** Letters in which I can set the time for the answer. */
-export const DAYS_VARIANTS: LetterVariant[] = ["reminder", "missing", "inquiry", "board"];
+export const DAYS_VARIANTS: LetterVariant[] = ["reminder", "missing", "inquiry", "board", "claim"];
 
 /** Cases a letter in this one could cover too: linked by hand, or answered by the same letter. */
 export function jointCases(db: Pick<Db, "cases">, c: Case): Case[] {
@@ -348,6 +350,32 @@ export function replyLetter(db: LetterDb, c: Case, today: string, o: ReplyOption
         closing: [],
         attachments: ["kopie dotychczasowej korespondencji ze Spółdzielnią"],
       }),
+    };
+  }
+
+  if (o.variant === "claim") {
+    const costs = costsOf(c);
+    const line = (x: (typeof costs)[number]) => `- ${formatDate(x.date)}, ${x.label}: ${money(x.amount)}`;
+    const spent = costs.filter((x) => x.kind !== "paid").map(line);
+    const paid = costs.filter((x) => x.kind === "paid").map(line);
+    const total = claimTotal(c);
+    const sum = total > 0 ? money(total) : "[kwota]";
+    return {
+      ...make("Wezwanie do zapłaty", "letter", "board", {
+        heading: "Wezwanie do zapłaty",
+        paragraphs: [
+          c.description?.trim() || "[opisz, co się stało, gdzie i kiedy]",
+          `W związku z tą sprawą poniesiono koszty i szkody:\n${spent.join("\n") || "[wymień koszty i szkody z kwotami]"}`,
+          ...(paid.length ? [`Dotychczas zwrócono:\n${paid.join("\n")}`] : []),
+          `Do zapłaty pozostaje ${sum}.`,
+          "[napisz, dlaczego odpowiada za to Spółdzielnia]",
+        ],
+        demands: [`zapłatę ${sum}${within} na rachunek [numer rachunku]`, "w razie odmowy pisemne stanowisko z uzasadnieniem oraz podanie ubezpieczyciela i numeru polisy Spółdzielni"],
+        support: cited,
+        closing: [],
+        ...(costs.some((x) => x.file && x.kind !== "paid") ? { attachments: ["kopie rachunków i wycen"] } : {}),
+      }),
+      claim: true,
     };
   }
 

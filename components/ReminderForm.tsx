@@ -30,7 +30,7 @@ export function ReminderForm() {
         {state.enabled ? `Włączone, codziennie o ${state.time}.` : "Powiadomienie Windows, gdy coś wymaga działania, także gdy Cerber jest zamknięty. Doda zadanie do Harmonogramu zadań."}
       </span>
       <span className="inbox-drop">
-        <input type="time" aria-label="Godzina przypomnienia" value={time} onChange={(e) => setTime(e.target.value)} />
+        <input type="time" style={{ width: 120 }} aria-label="Godzina przypomnienia" value={time} onChange={(e) => setTime(e.target.value)} />
         {(!state.enabled || time !== state.time) && (
           <button type="button" className="btn small" disabled={busy || !time} onClick={() => set(time)}>
             {state.enabled ? "Zmień godzinę" : "Włącz"}

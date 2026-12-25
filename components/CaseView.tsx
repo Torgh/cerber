@@ -38,6 +38,7 @@ import { CaseForm, DeadlineForm, EventForm, LinkForm, useSubmit } from "./forms"
 import { Compose, DraftItem } from "./letters";
 import * as I from "./icons";
 import { Menu } from "./Menu";
+import { RecordForm, RecordsPanel, type RecordDialog } from "./records";
 import { StepCard, useCopy } from "./StepCard";
 
 type Dialog =
@@ -46,6 +47,7 @@ type Dialog =
   | { kind: "event"; event?: CaseEvent; initialKind?: EventKind; draft?: Draft; files?: File[]; incoming?: InboxItem }
   | { kind: "deadline"; deadline?: Deadline }
   | { kind: "assess"; event: CaseEvent }
+  | { kind: "record"; record: RecordDialog }
   | { kind: "link"; event?: CaseEvent }
   | { kind: "compose"; variant?: LetterVariant }
   | null;
@@ -547,6 +549,9 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
                   {allOpen ? "Zwiń wszystkie" : "Rozwiń wszystkie"}
                 </button>
               )}
+              <button className="btn small" onClick={() => setDialog({ kind: "record", record: "call" })}>
+                <I.Phone size={16} /> Telefon
+              </button>
               <button className="btn small" onClick={() => setDialog({ kind: "event" })}>
                 <I.Plus size={16} /> Zdarzenie
               </button>
@@ -712,6 +717,8 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
             </div>
           )}
 
+          <RecordsPanel c={c} act={act} onAdd={(record) => setDialog({ kind: "record", record })} onClaim={() => setDialog({ kind: "compose", variant: "claim" })} />
+
           {(c.related?.length ?? 0) > 0 && (
             <div className="panel">
               <h2 className="label" style={{ margin: 0 }}>
@@ -786,6 +793,7 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
 
       {dialog?.kind === "case" && <CaseForm c={c} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
       {dialog?.kind === "complete" && <CompleteForm c={c} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
+      {dialog?.kind === "record" && <RecordForm kind={dialog.record} c={c} today={today} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
       {dialog?.kind === "assess" && <AssessForm c={c} e={dialog.event} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
       {dialog?.kind === "event" && (
         <EventForm

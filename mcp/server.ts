@@ -36,6 +36,7 @@ import { imageForClaude, pdfPageImages, pdfText, type PageImage } from "../lib/s
 import { caseRank, caseStatus, promiseMoves, unproven, type CaseStatus } from "../lib/status";
 import { missingData } from "../lib/complete";
 import { TEMPLATE_FIELDS } from "../lib/template";
+import { claimTotal, money } from "../lib/records";
 import { scopedDb } from "../lib/scope";
 import { demandsFor, guessTopic, guessUrgent, ownRules, pointSupport, topicBasis, topicByKey, TOPICS } from "../lib/topics";
 import { ADDRESSEE_LABEL, ADDRESSEES, CATEGORIES, CATEGORY_LABEL, DECISION_LABEL, EVENT_KINDS, EVENT_LABEL, GAP_LABEL, ROLE_LABEL, RULES_KIND_LABEL, SIGNER_LABEL, type Case, type Db, type Draft, type FileRef, type InboxItem } from "../lib/types";
@@ -392,6 +393,78 @@ tool(
       for (const f of refs) await deleteStored(f);
       throw err;
     }
+  },
+);
+
+tool(
+  "note_call",
+  "Zapisuje rozmowę telefoniczną ze spółdzielnią na osi czasu. Obietnica z datą staje się terminem spółdzielni. Podaj tylko to, co powiedział użytkownik; bez daty nie zgaduj terminu.",
+  {
+    case_id: z.number().int(),
+    date: date.describe("Dzień rozmowy"),
+    who: z.string().optional().describe("Z kim rozmawiano"),
+    text: z.string().describe("Co ustalono"),
+    promise: z.string().optional().describe("Co obiecano, krótko: „hydraulik sprawdzi pion”"),
+    due: date.optional().describe("Do kiedy to obiecano"),
+  },
+  async ({ case_id, ...call }) => {
+    const { event, deadline } = await mutate((db) => ops.noteCall(db, case_id, call));
+    return text(`Zapisano rozmowę ${event.id} w sprawie #${case_id}.${deadline ? ` Termin: ${deadline.label}, do ${formatDate(deadline.due)} [${deadline.id}].` : ""}`);
+  },
+);
+
+tool(
+  "add_observation",
+  "Dopisuje powtarzającą się obserwację (temperatura, hałas, awaria windy). Tabela trafia do zestawienia i do skargi.",
+  {
+    case_id: z.number().int(),
+    date: date,
+    time: z.string().optional().describe("GG:MM"),
+    what: z.string().describe("Zawsze tak samo nazwane, np. „Temperatura w mieszkaniu”"),
+    value: z.string().optional().describe("Np. „15,5 °C”"),
+    note: z.string().optional(),
+  },
+  async ({ case_id, ...x }) => {
+    await mutate((db) => ops.addObservation(db, case_id, x));
+    return text(`Dopisano obserwację w sprawie #${case_id}. Razem: ${ops.getCase(await readDb(), case_id).observations!.length}.`);
+  },
+);
+
+tool(
+  "add_cost",
+  "Dopisuje koszt, szkodę albo otrzymany zwrot, z rachunkiem z dysku. Suma służy do wezwania do zapłaty (suggest_reply variant=claim).",
+  {
+    case_id: z.number().int(),
+    date: date,
+    kind: z.enum(["cost", "damage", "paid"]).describe("cost = koszt, damage = szkoda, paid = zwrócono"),
+    label: z.string().describe("Za co"),
+    amount: z.number().positive().describe("Kwota w złotych, np. 249.9"),
+    file: z.string().optional().describe("Pełna ścieżka rachunku lub wyceny"),
+  },
+  async ({ case_id, amount, file, ...x }) => {
+    const refs = await storePaths(file ? [file] : undefined);
+    try {
+      await mutate((db) => ops.addCost(db, case_id, { ...x, amount: Math.round(amount * 100), file: refs[0] }));
+    } catch (err) {
+      for (const f of refs) await deleteStored(f);
+      throw err;
+    }
+    return text(`Dopisano. Do zwrotu w sprawie #${case_id}: ${money(claimTotal(ops.getCase(await readDb(), case_id)))}.`);
+  },
+);
+
+tool(
+  "set_suit_deadline",
+  "Termin na pozew o uchylenie uchwały Walnego Zgromadzenia: sześć tygodni (art. 42 § 6 ustawy Prawo spółdzielcze). Daty podaje użytkownik. Nie dotyczy uchwał Zarządu ani Rady Nadzorczej.",
+  {
+    case_id: z.number().int(),
+    meeting: date.describe("Dzień Walnego; gdy było w częściach, pierwsza z nich"),
+    from: z.enum(["meeting", "learned", "notice"]).describe("meeting = od zebrania; learned = nieobecny przez wadliwe zwołanie, od dnia dowiedzenia się; notice = od zawiadomienia wymaganego ustawą lub statutem"),
+    date: date.optional().describe("Dzień dla learned albo notice"),
+  },
+  async ({ case_id, ...x }) => {
+    const d = await mutate((db) => ops.addSuitDeadline(db, case_id, x));
+    return text(`Twój termin: ${d.label}, do ${formatDate(d.due)} [${d.id}] (${d.source}). Pozew warto skonsultować z prawnikiem.`);
   },
 );
 
@@ -779,10 +852,11 @@ const draftFields = {
   group: z.boolean().optional().describe("Pismo zbiorowe, które popierają też sąsiedzi: dopisuje zdanie o liście podpisów i daje arkusz do druku. false cofa"),
   neighbours: z.array(z.string()).optional().describe("Kto podpisze, „imię i nazwisko, adres” – tylko osoby podane przez użytkownika"),
   files: z.array(z.string()).optional().describe("Pełne ścieżki załączników (zdjęcia, skany) – zostaną skopiowane"),
+  claim: z.boolean().optional().describe("Wezwanie do zapłaty: dołącza rachunki zapisane przy kosztach i szkodach"),
 };
 const groupInput = (a: { group?: boolean; neighbours?: string[] }) => (a.group === false ? null : (a.neighbours ?? (a.group ? [] : undefined)));
-type DraftFields = { kind?: string; addressee?: string; cc?: string[]; authority?: string; sender_id?: string; days?: number; meets_deadline?: string; also_cases?: number[]; group?: boolean; neighbours?: string[] };
-const draftMeta = (a: DraftFields, files: FileRef[]) => ({ kind: a.kind, addressee: a.addressee, cc: a.cc, authority: a.authority, senderId: a.sender_id, replyDays: a.days, meets: a.meets_deadline, also: a.also_cases, group: groupInput(a), files: files.length ? files : undefined }) as ops.DraftMeta;
+type DraftFields = { kind?: string; addressee?: string; cc?: string[]; authority?: string; sender_id?: string; days?: number; meets_deadline?: string; also_cases?: number[]; group?: boolean; neighbours?: string[]; claim?: boolean };
+const draftMeta = (a: DraftFields, files: FileRef[]) => ({ kind: a.kind, addressee: a.addressee, cc: a.cc, authority: a.authority, senderId: a.sender_id, replyDays: a.days, meets: a.meets_deadline, also: a.also_cases, group: groupInput(a), claim: a.claim, files: files.length ? files : undefined }) as ops.DraftMeta;
 
 tool("get_draft", "Pełna treść projektu pisma, z załącznikami i kontrolą przed wysłaniem.", { case_id: z.number().int(), draft_id: z.string() }, async ({ case_id, draft_id }) => {
   const db = await readDb();
@@ -833,7 +907,7 @@ tool(
     for (const i of reply?.analysis?.issues ?? []) hints.push(`Ustalenie z analizy (nie trafia do pisma): ${i.text}${i.source ? ` (${i.source})` : ""}`);
     const joint = JOINT_VARIANTS.includes(v) ? jointCases(db, c).filter((x) => !also_cases?.includes(x.id)) : [];
     if (joint.length) hints.push(`Można połączyć w jedno pismo (also_cases): ${joint.map((x) => `#${x.id} ${x.title}`).join("; ")}.`);
-    const meta = [`kind=${l.kind}`, `addressee=${l.addressee}`, l.cc && `cc=[${l.cc.join(", ")}]`, l.authority && `authority=„${l.authority}”`, l.senderId && `sender_id=${l.senderId}`, l.replyDays && `days=${l.replyDays}`, l.meets && `meets_deadline=${l.meets}`, l.also && `also_cases=[${l.also.join(", ")}]`].filter(Boolean).join(", ");
+    const meta = [`kind=${l.kind}`, `addressee=${l.addressee}`, l.cc && `cc=[${l.cc.join(", ")}]`, l.authority && `authority=„${l.authority}”`, l.senderId && `sender_id=${l.senderId}`, l.replyDays && `days=${l.replyDays}`, l.meets && `meets_deadline=${l.meets}`, l.also && `also_cases=[${l.also.join(", ")}]`, l.claim && "claim=true"].filter(Boolean).join(", ");
     return text(
       `${options.length ? "" : "Na odpowiedź na ostatnie pismo jest jeszcze czas – nowe pismo zwykle nie jest teraz potrzebne.\n"}Wariant: ${VARIANT_LABEL[v]}. Inne pasujące: ${options.filter((x) => x !== v).join(", ") || "brak"}.\nTytuł: ${l.title}\nDo save_draft: ${meta}\n\n${l.body}\n\n---\n${hints.length ? `${hints.map((h) => `- ${h}`).join("\n")}\n` : ""}Uzupełnij [pola w nawiasach], dopisz argumenty z dokumentów sprawy i sprawdzone przepisy, potem zapisz save_draft.`,
     );
@@ -899,6 +973,7 @@ tool(
       return text(
         [
           `Utworzono sprawę #${c.id} „${c.title}” (temat: ${topic.label}${c.urgent ? ", PILNE" : ""}) z projektem [${draft.id}].`,
+          topic.note ? `Powiedz użytkownikowi: ${topic.note}` : "",
           missing.length ? `Przepisy tematu, których nie ma w bazie: ${missing.map((k) => `${k} (${LAWS.find((l) => l.key === k)!.title})`).join(", ")} – pobierz import_law i dopisz je.` : "",
           own.length ? `Sprawdź też regulaminy spółdzielni: ${own.map((h) => h.cite).join("; ")}.` : "",
           optional.length ? `Przepisy zależne od okoliczności, nie wpisane: ${optional.map((x) => `${x.cite} (${x.claim})`).join("; ")}.` : "",

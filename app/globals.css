@@ -287,6 +287,8 @@ a {
 
 input[type="text"],
 input[type="date"],
+input[type="time"],
+input[type="email"],
 input[type="number"],
 input[type="search"],
 select,
@@ -1684,6 +1686,37 @@ a.chip {
   gap: 12px;
   padding: 8px 0;
   border-top: 1px solid var(--line);
+}
+
+.records {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.records :is(h2, p) {
+  margin: 0;
+}
+
+.records-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.records ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.records li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
 }
 
 .setup-head {

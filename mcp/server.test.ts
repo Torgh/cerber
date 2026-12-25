@@ -220,6 +220,20 @@ describe("MCP server", () => {
     expect(r.images).toBe(1);
   });
 
+  it("notes a call, an observation, a cost and the time to sue", async () => {
+    const id = Number(/#(\d+)/.exec((await call("create_case", { title: "Uchwała walnego", category: "membership" })).text)![1]);
+    expect((await call("note_call", { case_id: id, date: "2026-10-05", who: "Sekretariat", text: "Wyślą kopię.", promise: "kopia uchwały", due: "2026-10-12" })).text).toContain("kopia uchwały, do 12 paź 2026");
+    expect((await call("add_observation", { case_id: id, date: "2026-10-05", what: "Hałas", value: "2 godziny" })).text).toContain("Razem: 1");
+    const f = path.join(dir, "rachunek.txt");
+    fs.writeFileSync(f, "30 zł");
+    expect((await call("add_cost", { case_id: id, date: "2026-10-05", kind: "cost", label: "Odpis", amount: 30.5, file: f })).text).toContain("30,50 zł");
+    expect((await call("add_cost", { case_id: id, date: "2062-10-05", kind: "cost", label: "Odpis", amount: 1, file: f })).isError).toBe(true);
+    expect((await call("set_suit_deadline", { case_id: id, meeting: "2026-09-05", from: "meeting" })).text).toContain("17 paź 2026");
+    expect((await call("suggest_reply", { case_id: id, variant: "claim" })).text).toMatch(/claim=true[\s\S]*Do zapłaty pozostaje 30,50 zł/);
+    expect((await call("save_draft", { case_id: id, title: "Wezwanie", body: "Treść", claim: true })).isError).toBeFalsy();
+    expect((await call("get_case", { case_id: id })).text.match(/rachunek\.txt/g)!.length).toBeGreaterThan(0);
+  });
+
   it("reports errors instead of crashing", async () => {
     const r = await call("get_case", { case_id: 404 });
     expect(r.isError).toBe(true);

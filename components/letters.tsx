@@ -305,6 +305,7 @@ export function NewCase({ db: all, incoming, reload, onClose, onSaved }: { db: D
               {!files.length && !incoming && <span className="muted">albo upuść je tutaj</span>}
             </div>
           </div>
+          {topic.note && <p className="muted">{topic.note}</p>}
           <div className="row">
             <label className="field">
               <span>Czego dotyczy</span>
@@ -426,7 +427,7 @@ export function NewCase({ db: all, incoming, reload, onClose, onSaved }: { db: D
 }
 
 /** Variants without a choice of provisions. */
-const PLAIN: LetterVariant[] = ["inquiry", "form", "outside"];
+const PLAIN: LetterVariant[] = ["inquiry", "form", "outside", "claim"];
 
 /** A letter in an open case, put together from its timeline and the analysis of the last reply. */
 export function Compose({ db: all, c, today, initial, reload, onClose, onSaved }: { db: Db; c: Case; today: string; initial?: LetterVariant; reload: () => Promise<void>; onClose: () => void; onSaved: (draftId: string) => void }) {
@@ -462,7 +463,7 @@ export function Compose({ db: all, c, today, initial, reload, onClose, onSaved }
   const joint = useMemo(() => jointCases(db, c), [db, c]);
   const canJoin = JOINT_VARIANTS.includes(variant) && joint.length > 0;
   const others = canJoin ? joint.filter((x) => also.includes(x.id)) : [];
-  const usable = (Object.keys(VARIANT_LABEL) as LetterVariant[]).filter((v) => (v !== "missing" || reply) && (v !== "form" || filingRule(db, c.category)?.template));
+  const usable = (Object.keys(VARIANT_LABEL) as LetterVariant[]).filter((v) => (v !== "missing" || reply) && (v !== "form" || filingRule(db, c.category)?.template) && (v !== "claim" || !!c.costs?.length));
   const letter = replyLetter(db, c, today, {
     variant,
     cc,
@@ -476,7 +477,7 @@ export function Compose({ db: all, c, today, initial, reload, onClose, onSaved }
     also: others,
   });
   const body = own ?? letter.body;
-  const usesPoints = !["reminder", "outside"].includes(variant) && points.length > 0;
+  const usesPoints = !["reminder", "outside", "claim"].includes(variant) && points.length > 0;
   const answersBack = ["missing", "board", "council", "assembly"].includes(variant);
   const command = askClaude(c, variant);
   const member = memberNeeded(db, c);

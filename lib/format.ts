@@ -1,6 +1,7 @@
 /** Cases as Markdown text, for the MCP server. */
 import { daysBetween, formatDate, plDays } from "./dates";
 import { missingData } from "./complete";
+import { claimTotal, costText, costsOf, money, observationsOf } from "./records";
 import { ladder } from "./escalation";
 import { excuseByKey, excusesIn } from "./excuses";
 import { answeredShare, caseStatus, deadlineState, FLAG_LABEL, formalIssues, pointLabel, promiseMoves, unproven, type DeadlineState } from "./status";
@@ -118,6 +119,8 @@ export function caseText(c: Case, today: string, db?: Db): string {
       if (e.analysis.nextStep) lines.push(`    → ${e.analysis.nextStep}`);
     }
   }
+  if (c.observations?.length) lines.push("", "## Obserwacje", ...observationsOf(c).map((x) => `- ${x.date}${x.time ? ` ${x.time}` : ""} ${x.what}${x.value ? `: ${x.value}` : ""}${x.note ? ` (${x.note})` : ""}`));
+  if (c.costs?.length) lines.push("", `## Koszty i szkody (do zwrotu ${money(claimTotal(c))})`, ...costsOf(c).map((x) => `- ${x.date} ${costText(x)}${x.file ? ` [file ${x.file.id}]` : ""}`));
   lines.push("", "## Terminy");
   if (!c.deadlines.length) lines.push("(brak)");
   for (const d of [...c.deadlines].sort((a, b) => a.due.localeCompare(b.due))) lines.push(`- ${deadlineText(deadlineState(d, today, c))}`);

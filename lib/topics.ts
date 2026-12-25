@@ -38,6 +38,8 @@ export interface Topic {
   basis: Provision[];
   /** Words to look for in the cooperative's own rules. */
   search: string;
+  /** What the user should know before writing. */
+  note?: string;
   /** An outside body that can act when the cooperative does not. */
   outside?: { name: string; when: string; basis?: Provision };
 }
@@ -319,6 +321,50 @@ export const TOPICS: Topic[] = [
       { law: "usm", article: "12", unit: "ust. 1", claim: "przy spółdzielczym lokatorskim prawie do lokalu spółdzielnia ma obowiązek na pisemne żądanie członka zawrzeć umowę przeniesienia własności po dokonaniu wskazanych spłat", optional: true },
     ],
     search: "przeniesienie własności lokalu odrębna własność wniosek",
+  },
+  {
+    key: "accessibility",
+    label: "Dostępność: schody, podjazd, wózek",
+    category: "other",
+    addressee: "board",
+    strong: ["niepelnospraw", "pochyln", "podjazd", "dostepnosc", "inwalid", "wozku inwal", "platforma dla"],
+    words: ["wozk", "wozek", "schod", "prog ", "progu ", "porecz", "senior", "barier"],
+    demands: [
+      "usunięcie opisanej bariery albo wskazanie rozwiązania zastępczego i terminu jego wykonania",
+      "sprawdzenie, czy na te prace można uzyskać dofinansowanie, i przekazanie mi wyniku",
+      "w razie odmowy pisemne uzasadnienie z przyczynami technicznymi lub finansowymi",
+    ],
+    basis: [
+      {
+        law: "pb",
+        article: "5",
+        unit: "ust. 2",
+        claim: "budynek trzeba utrzymywać tak, by nadmiernie nie pogarszać jego właściwości użytkowych, w szczególności związanych z wymaganiami z ust. 1 pkt 1–7, a wśród nich są niezbędne warunki do korzystania z budynku wielorodzinnego przez osoby niepełnosprawne, w tym starsze",
+        about: ["barier", "pochyl", "podjazd", "dostep"],
+      },
+    ],
+    search: "osoby niepełnosprawne pochylnia podjazd dostępność schody",
+    note: "Ustawa o zapewnianiu dostępności nakłada obowiązki na podmioty publiczne, a spółdzielnia co do zasady nim nie jest. Cerber nie powołuje się więc na nią. Pismo opiera się na potrzebie mieszkańca i stanie budynku.",
+  },
+  {
+    key: "resolution",
+    label: "Uchwała: kopia, wyjaśnienie, zaskarżenie",
+    category: "membership",
+    addressee: "board",
+    strong: ["zaskarz", "uchyleni", "uchylic", "niewazn", "walne ", "walnego", "walnym"],
+    words: ["uchwal", "zebrani", "glosowan"],
+    demands: [
+      "wydanie kopii uchwały oraz protokołu zebrania, na którym ją podjęto",
+      "podanie, kiedy i jak zawiadomiono członków o zebraniu i porządku obrad",
+      "wskazanie postanowienia statutu lub przepisu, na którym opiera się uchwała",
+    ],
+    basis: [
+      { law: "usm", article: "8¹", unit: "ust. 1", claim: "członek spółdzielni ma prawo do kopii uchwał i protokołów organów", about: ["kopi", "uchwal", "protok"] },
+      { law: "ps", article: "42", unit: "§ 2", claim: "uchwała sprzeczna z ustawą jest nieważna", optional: true },
+      { law: "ps", article: "42", unit: "§ 3", claim: "uchwała sprzeczna ze statutem lub dobrymi obyczajami, godząca w interesy spółdzielni albo mająca na celu pokrzywdzenie członka może być zaskarżona do sądu", optional: true },
+    ],
+    search: "walne zgromadzenie uchwały zawiadomienie porządek obrad zaskarżenie",
+    note: "Na pozew o uchylenie uchwały Walnego Zgromadzenia jest co do zasady sześć tygodni od dnia zebrania (art. 42 § 6 ustawy Prawo spółdzielcze). Pismo do spółdzielni tego terminu nie zatrzymuje. Po zapisaniu sprawy ustaw go w panelu „Zaskarżenie uchwały”.",
   },
   {
     key: "other",
