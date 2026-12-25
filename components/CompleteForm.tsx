@@ -33,6 +33,7 @@ const ORGANS = entries(ADDRESSEE_LABEL).filter(([k]) => k !== "external");
 export function CompleteForm({ c, onClose, onSaved }: { c: Case; onClose: () => void; onSaved: () => void }) {
   const [todo] = useState(() => missingData(c));
   const [topic, setTopic] = useState(todo.topic ?? "");
+  const [urgent, setUrgent] = useState(true);
   const [to, setTo] = useState<Record<string, Addressee | "">>(() => Object.fromEntries(todo.letters.map((x) => [x.event.id, x.guess ?? ""])));
   const [signer, setSigner] = useState<Signer | "">(todo.reply?.signer?.guess ?? "");
   const [decision, setDecision] = useState<Decision | "">(todo.reply?.decision?.guess ?? "");
@@ -46,6 +47,7 @@ export function CompleteForm({ c, onClose, onSaved }: { c: Case; onClose: () => 
         caseId: c.id,
         input: {
           topic: topic || undefined,
+          urgent: todo.urgent ? urgent : undefined,
           addressees: chosen(to),
           reply: r && { eventId: r.event.id, signer: signer || undefined, decision: decision || undefined, gaps: chosen(gaps) },
         },
@@ -58,6 +60,14 @@ export function CompleteForm({ c, onClose, onSaved }: { c: Case; onClose: () => 
         Wartości zaproponował Cerber na podstawie zapisanych treści. Popraw je, jeśli są błędne. Zapisane terminy się nie zmienią.
       </p>
       {todo.topic && <Pick label="Temat (od niego zależą przepisy w pismach)" value={topic} onChange={setTopic} options={TOPICS.map((t) => [t.key, t.label])} />}
+      {todo.urgent && (
+        <label className="radio">
+          <input type="checkbox" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} />
+          <span>
+            Pilne: zagrożenie dla ludzi lub mienia <span className="muted">· sprawa trafi na górę listy</span>
+          </span>
+        </label>
+      )}
       {todo.letters.map(({ event }) => (
         <Pick key={event.id} label={`Adresat: ${event.title}`} hint={formatDate(event.date)} value={to[event.id]} onChange={(v) => setTo((x) => ({ ...x, [event.id]: v }))} options={ORGANS} />
       ))}

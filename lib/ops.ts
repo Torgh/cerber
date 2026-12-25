@@ -96,7 +96,7 @@ export function createCase(db: Db, input: CaseInput): Case {
     category: input.category,
     description: input.description?.trim() || undefined,
     stage: "draft",
-    urgent: input.urgent || undefined,
+    urgent: input.urgent,
     topic: input.topic || undefined,
     createdAt: t,
     updatedAt: t,
@@ -128,7 +128,7 @@ export function updateCase(db: Db, id: number, patch: CasePatch): Case {
   if (patch.category !== undefined) c.category = patch.category;
   if (patch.description !== undefined) c.description = patch.description.trim() || undefined;
   if (patch.stage !== undefined) c.stage = patch.stage;
-  if (patch.urgent !== undefined) c.urgent = patch.urgent || undefined;
+  if (patch.urgent !== undefined) c.urgent = patch.urgent; // false is a decision too: it is not proposed again
   if (patch.topic !== undefined) c.topic = patch.topic || undefined;
   if (patch.outcome !== undefined) c.outcome = patch.outcome ?? undefined;
   if (c.stage !== "closed") c.outcome = undefined;
@@ -720,6 +720,7 @@ function appealDeadline(db: Db, c: Case, e: CaseEvent): Deadline | undefined {
 
 export interface CompleteInput {
   topic?: string;
+  urgent?: boolean;
   /** Addressees of my letters, by event id. */
   addressees?: Record<string, Addressee>;
   /** About one reply: who signed it, what it decides, why its points (by index) are open. */
@@ -742,6 +743,7 @@ export function completeCase(db: Db, caseId: number, input: CompleteInput, today
   const reply = r && getEvent(c, r.eventId);
   if (r && !reply!.analysis) throw new OpError("Ta odpowiedź nie ma jeszcze analizy.");
   if (input.topic) c.topic = input.topic;
+  if (input.urgent !== undefined) c.urgent = input.urgent;
   for (const { e, to } of letters) updateEvent(db, c.id, e.id, { addressee: to }); // the same letter in other cases too
   if (r) {
     const a = reply!.analysis!;

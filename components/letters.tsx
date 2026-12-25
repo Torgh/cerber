@@ -95,6 +95,12 @@ export function Citations({ body, rules }: { body: string; rules: RulesDoc[] }) 
   );
 }
 
+/** The start of a paragraph, cut at a word: enough to tell what it is about. */
+function snippet(text: string, max = 110): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  return t.length <= max ? t : `${t.slice(0, max).replace(/\s+\S*$/, "")}…`;
+}
+
 function RuleOption({ rule, checked, onChange }: { rule: Support; checked: boolean; onChange: (on: boolean) => void }) {
   return (
     <div className="basis">
@@ -102,7 +108,7 @@ function RuleOption({ rule, checked, onChange }: { rule: Support; checked: boole
         <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
         <span>
           {rule.cite}
-          {rule.claim && <span className="muted">: {rule.claim}</span>}
+          {rule.claim ? <span className="muted">: {rule.claim}</span> : <span className="muted">: {snippet(rule.text)}</span>}
           {rule.optional && <span className="muted"> (zaznacz, jeśli dotyczy)</span>}
         </span>
       </label>

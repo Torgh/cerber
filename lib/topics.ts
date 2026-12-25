@@ -91,7 +91,7 @@ export const TOPICS: Topic[] = [
     label: "Przeciek, zalanie, wilgoć",
     category: "defect",
     addressee: "board",
-    strong: ["przeciek", "ciekn", "wyciek", "zalan", "zalal", "zalew", "zaciek", "kanaliz", "plesn", "grzyb"],
+    strong: ["kaluz", "przeciek", "ciekn", "wyciek", "zalan", "zalal", "zalew", "zaciek", "kanaliz", "plesn", "grzyb"],
     words: ["wilgo", "pion ", "pionu", "rur", "kapie"],
     demands: [
       "ustalenie przyczyny i usunięcie przecieku lub źródła wilgoci",
@@ -127,12 +127,23 @@ export const TOPICS: Topic[] = [
     search: "domofon dźwig winda szlaban brama",
   },
   {
+    key: "doors",
+    label: "Drzwi, okna, szyby, zamki",
+    category: "defect",
+    addressee: "board",
+    strong: ["drzwi", "okno", "okna ", "okien", "szyba", "szybe", "szyby ", "zamek ", "zamka ", "klamk", "samozamyk"],
+    words: ["wejsci", "rozbit"],
+    demands: ["naprawę lub wymianę uszkodzonego elementu i podanie jej terminu", "zabezpieczenie miejsca do czasu naprawy"],
+    basis: [SAFE, CONDITION],
+    search: "drzwi wejściowe okna klatka schodowa naprawa wymiana",
+  },
+  {
     key: "vehicle",
     label: "Porzucony pojazd, odpady",
     category: "complaint",
     addressee: "board",
     strong: ["wrak", "porzucon", "gruz", "bez tablic"],
-    words: ["pojazd", "samochod", "auto ", "auta ", "odpad", "smiec", "parking"],
+    words: ["pojazd", "samochod", "auto ", "auta ", "odpad", "parking"],
     demands: [
       "ustalenie i wezwanie właściciela do usunięcia pojazdu lub odpadów",
       "ocenę przez rzeczoznawcę, czy pojazd nadaje się do użytku, jeśli jest potrzebna do dalszych kroków",
@@ -149,6 +160,28 @@ export const TOPICS: Topic[] = [
       when: "gdy pojazd lub rzeczy są odpadem, a nikt ich nie usuwa",
       basis: { law: "odpady", article: "26", unit: "ust. 2", claim: "prezydent miasta nakazuje usunięcie odpadów" },
     },
+  },
+  {
+    key: "waste",
+    label: "Śmieci, altana śmietnikowa",
+    category: "complaint",
+    addressee: "admin",
+    strong: ["smiec", "smiet", "altan", "kontener", "gabaryt", "segregac"],
+    words: ["odpad", "pojemnik", "wywoz", "wywiezi", "smrod", "smierdz"],
+    demands: ["wywiezienie odpadów i uprzątnięcie miejsca ich gromadzenia", "podanie harmonogramu wywozu i sprzątania tego miejsca", "wyjaśnienie, dlaczego do tego doszło i co zapobiegnie powtórzeniu"],
+    basis: [{ law: "czystosc", article: "5", unit: "ust. 1 pkt 1", claim: "właściciel nieruchomości wyposaża ją w pojemniki na odpady i utrzymuje pojemniki oraz miejsca gromadzenia odpadów w odpowiednim stanie sanitarnym i porządkowym, chyba że te obowiązki przejęła gmina", about: ["smiec", "odpad", "pojemnik", "altan", "wywoz", "wywiez", "uprzat"] }],
+    search: "odpady komunalne altana śmietnikowa pojemniki wywóz",
+  },
+  {
+    key: "playground",
+    label: "Plac zabaw, ławki, mała architektura",
+    category: "defect",
+    addressee: "admin",
+    strong: ["plac zabaw", "placu zabaw", "hustaw", "zjezdzaln", "piaskowni", "lawk", "trzepak"],
+    words: ["dzieci", "zabaw"],
+    demands: ["niezwłoczne wyłączenie uszkodzonego urządzenia z użytku i zabezpieczenie miejsca", "naprawę lub wymianę urządzenia i podanie jej terminu", "podanie daty i wyniku ostatniej kontroli urządzeń"],
+    basis: [],
+    search: "plac zabaw urządzenia ławki teren osiedla",
   },
   {
     key: "documents",
@@ -209,7 +242,7 @@ export const TOPICS: Topic[] = [
     label: "Porządek, zieleń, części wspólne",
     category: "complaint",
     addressee: "admin",
-    strong: ["brud", "sprzat", "suszarn", "krzak", "trawn", "kosz"],
+    strong: ["brud", "sprzat", "suszarn", "krzak", "trawn", "kosz ", "kosza ", "kosze "],
     words: ["czystos", "zielen", "drzew", "traw", "piwnic", "klatk", "ogrodz", "roslin"],
     demands: ["usunięcie zgłoszonych nieprawidłowości", "podanie terminu i osoby odpowiedzialnej"],
     basis: [],
@@ -258,7 +291,7 @@ export const TOPICS: Topic[] = [
     label: "Zgoda na montaż lub przeróbkę",
     category: "membership",
     addressee: "board",
-    strong: ["klimatyz", "montaz", "przerobk", "przebudow", "zabudow", "markiz", "anten", "fotowolt"],
+    strong: ["klimatyz", "montaz", "przerobk", "przebudow", "zabudow", "markiz", "anten", "fotowolt", "zgoda na", "zgody na", "zgode na"],
     words: ["zgod", "pozwoleni", "siatk"],
     demands: ["wydanie zgody na opisane prace", "w razie odmowy wskazanie przepisu regulaminu i przyczyn technicznych odmowy", "podanie warunków, po których spełnieniu zgoda będzie możliwa"],
     basis: [],
@@ -347,7 +380,13 @@ export function topicBasis(topic: Topic, rules: RulesDoc[]): { support: Support[
   return { support, missing: [...missing] };
 }
 
-/** Paragraphs of the cooperative's own rules about this very problem: its words first, then the topic's. */
+/** A paragraph far behind the best one only shares a common word with the problem. */
+const CLOSE_TO_BEST = 0.35;
+
+/**
+ * Paragraphs of the cooperative's own rules about this very problem: its words first, then the topic's. One of them
+ * must name the topic (a "strong" word) or share two telling words with the problem; otherwise there is no such paragraph.
+ */
 export function ownRules(rules: RulesDoc[], topic: Topic, text: string, limit = 6): Support[] {
   const docs = rules.filter((r) => r.kind !== "law");
   const score = new Map<string, { s: Support; n: number }>();
@@ -362,16 +401,28 @@ export function ownRules(rules: RulesDoc[], topic: Topic, text: string, limit = 
   };
   add(text, 1);
   add(topic.search, 0.6);
-  return [...score.values()].sort((a, b) => b.n - a.n).slice(0, limit).map((x) => x.s);
+  const telling = new Map(searchRules(docs, text, 40).map((h) => [`${h.docTitle} ${h.ref}`, h.telling]));
+  const named = (s: Support) => {
+    const t = flat(s.text);
+    return topic.strong.some((w) => has(t, w)) || (telling.get(s.cite) ?? 0) >= 2;
+  };
+  const found = [...score.values()].filter((x) => named(x.s)).sort((a, b) => b.n - a.n);
+  return found.filter((x) => x.n >= found[0].n * CLOSE_TO_BEST).slice(0, limit).map((x) => x.s);
 }
 
-/** Rules that speak to one point of a letter: provisions of the topic, then the cooperative's own. */
+/** How much of a point's telling words a paragraph must contain to be about it. */
+const SPEAKS_TO_POINT = 0.6;
+
+/**
+ * Rules that speak to one point of a letter: provisions of the topic, then the cooperative's own. A paragraph that
+ * shares only a passing word with the point is left out: no rule is better than a wrong one.
+ */
 export function pointSupport(rules: RulesDoc[], topic: Topic, point: string): Support[] {
   const t = flat(point);
   const law = topic.basis.filter((p) => p.about?.some((w) => has(t, w))).flatMap((p) => {
     const text = provisionText(p, rules);
     return text ? [{ cite: provisionCite(p), claim: p.claim, text }] : [];
   });
-  const own = searchRules(rules.filter((r) => r.kind !== "law"), point, 6).filter((h) => /^(§|art)/i.test(h.ref)).slice(0, 2);
+  const own = searchRules(rules.filter((r) => r.kind !== "law"), point, 6).filter((h) => /^(§|art)/i.test(h.ref) && h.telling >= Math.min(2, h.subject) && h.coverage >= SPEAKS_TO_POINT).slice(0, 2);
   return [...law, ...own.map((h) => ({ cite: `${h.docTitle} ${h.ref}`, claim: "", text: h.text }))];
 }
