@@ -93,12 +93,14 @@ function formBody(db: LetterDb, template: string, f: { senderId?: string; subjec
   });
 }
 
-const CC_LINE = /\n*^Do wiadomości: [^\n]*$/gm;
+const CC_START = "Do wiadomości: ";
 
 /** The letter with its last line naming who gets a copy, or without that line. */
 export function withCc(body: string, cc: Addressee[] | undefined): string {
-  const bare = body.replace(CC_LINE, "");
-  return cc?.length ? `${bare.trimEnd()}\n\nDo wiadomości: ${cc.map((x) => ADDRESSEE_LABEL[x]).join(", ")}` : bare;
+  const lines = body.split("\n");
+  const kept = lines.filter((l) => !l.startsWith(CC_START));
+  const bare = kept.length < lines.length ? kept.join("\n").trimEnd() : body;
+  return cc?.length ? `${bare.trimEnd()}\n\n${CC_START}${cc.map((x) => ADDRESSEE_LABEL[x]).join(", ")}` : bare;
 }
 
 /** Copies go to organs of the cooperative other than the addressee. */
