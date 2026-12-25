@@ -9,7 +9,8 @@
 ## Funkcje
 
 - **Na dziś.** Ekran startowy zbiera następny krok z każdej sprawy, która czegoś wymaga, i najbliższe terminy ze wszystkich spraw. Projekt pisma lub właściwy formularz otwiera się stąd jednym kliknięciem.
-- **Dokończ konfigurację.** Dopóki brakuje danych spółdzielni, adresu nadawcy, ustaw albo terminów odwołań, *Na dziś* pokazuje, co uzupełnić, z przyciskiem do właściwego miejsca.
+- **Pierwszy start.** Pusta aplikacja prowadzi przez cztery kroki: spółdzielnia, nadawca, statut, ustawy i przypomnienie. Każdy można pominąć i wrócić do niego z *Dokończ konfigurację*.
+- **Dokończ konfigurację.** Dopóki brakuje danych spółdzielni, adresu nadawcy, ustaw albo terminów odwołań, *Na dziś* pokazuje, co uzupełnić, z przyciskiem do właściwego miejsca. Dane dopisane później trafiają same w puste `[pola]` niewysłanych projektów; reszta ich treści się nie zmienia.
 - **Lista według pilności.** Sprawy są podzielone na *Wymaga działania* (po terminie, odpowiedź do analizy, brak terminu), *W toku* i *Zamknięte*. Każdy wiersz pokazuje jedną dużą liczbę: **+26** dni po terminie na czerwono, **5** dni do terminu na bursztynowo, **?** gdy brakuje terminu, **skan** gdy odpowiedź czeka na analizę – oraz pasek, ile terminu już minęło.
 - **Szukanie.** Pole nad listą przeszukuje całą sprawę: opis, zdarzenia i notatki, treść pism, analizy, terminy i nazwy plików.
 - **Odpowiedź po zamknięciu.** Gdy do zamkniętej sprawy dodasz nową odpowiedź, sprawa wraca do *Wymaga działania* i pyta, czy ją otworzyć. Dopóki nie zdecydujesz, jej wynik zostaje.
@@ -20,7 +21,7 @@
 - **Oś czasu od najnowszych.** Trzy ostatnie zdarzenia i odpowiedzi do analizy są rozwinięte, starsze zwinięte do jednej linii. Rzadsze działania (edycja, dołączenie do innej sprawy, usunięcie) są w menu „⋯”. W edycji zmienisz też rodzaj zdarzenia wybrany przez pomyłkę: terminy, które z niego wynikały, Cerber ustala wtedy od nowa. Data, która jeszcze nie nadeszła, przechodzi tylko dla wizyt, oględzin i notatek.
 - **Następny krok.** Jedna karta, widoczna także przy przewijaniu długiej sprawy, mówi, co teraz zrobić, z jednym przyciskiem: otwórz gotowy projekt ponaglenia, skopiuj polecenie dla Claude'a („Przeanalizuj odpowiedź spółdzielni w sprawie #4”), ustaw brakujący termin, odhacz swój termin, wgraj odpowiedź.
 - **Własna ocena odpowiedzi.** Bez Claude'a sam zaznaczasz przy każdym żądaniu, czy odpowiedź je załatwia, kto ją podpisał, co rozstrzyga i co obiecuje. Żądania Cerber bierze z wysłanego pisma. Od tej oceny zależą następne kroki tak samo jak od analizy Claude'a, a pusty formularz oznacza odpowiedź jako przeczytaną. Ocenę, także tę od Claude'a, poprawisz w menu „⋯”.
-- **Niepełne odpowiedzi i sprawy bez ruchu.** Odpowiedź, która według analizy załatwia mniej niż połowę Twoich punktów, nie odhacza terminu na zielono – widać *½ odpowiedź niepełna*, a sprawa trafia do „Wymaga działania”, także gdy biegnie jeszcze jakaś obietnica; możesz odpowiedzieć na niezałatwione punkty albo wybrać *Na razie czekam*. Sprawa z odpowiedzią, bez terminów i bez zdarzeń od 14 dni dostaje flagę *brak następnego kroku*.
+- **Niepełne odpowiedzi i sprawy bez ruchu.** Odpowiedź, która według analizy załatwia mniej niż połowę Twoich punktów, nie odhacza terminu na zielono – widać *½ odpowiedź niepełna*, a sprawa trafia do „Wymaga działania”, także gdy biegnie jeszcze jakaś obietnica; możesz odpowiedzieć na niezałatwione punkty albo wybrać *Na razie czekam*. Sprawa z odpowiedzią, bez terminów i bez zdarzeń od 14 dni dostaje flagę *brak następnego kroku*, tak samo jak sprawa zapisana i od tygodnia nigdzie niezłożona.
 - **Skany i dokumenty.** Skan upuszczony na sprawę otwiera formularz odpowiedzi spółdzielni z tym plikiem. PDF-y, zdjęcia, e-maile (`.msg`, `.eml`) i inne pliki przy każdym zdarzeniu, do otwarcia jednym kliknięciem. Claude czyta z e-maila nadawcę, adresatów, datę wysłania, treść i załączniki.
 - **Skrzynka.** Na ekranie *Na dziś* upuszczasz e-mail (`.msg`, `.eml`), skan albo zdjęcie z jednym zdaniem opisu. Cerber odczytuje daty i sygnaturę, a po sygnaturze, temacie lub słowach proponuje sprawę. Na oś czasu nic nie trafia, dopóki tego nie zatwierdzisz; z tej samej pozycji możesz też założyć nową sprawę.
 - **Zgłoszenie z telefonu (opcjonalne).** Wskaż w `CERBER_INBOX_DIR` folder, który telefon synchronizuje z komputerem. Zdjęcie nazwane „Rozbita szyba w bramie.jpg” albo zdjęcie z plikiem `.txt` o tej samej nazwie pojawi się w skrzynce z opisem. Cerber zagląda tam, gdy jest otwarty, a przyjęte pliki przenosi do podfolderu `przyjete`; niczego nie usuwa i nie otwiera się na sieć.
@@ -46,7 +47,7 @@
 - **Projekty pism.** Do edycji, wydruku, pobrania w DOCX i skopiowania. *PDF z załącznikami* łączy pismo i załączniki w jeden plik, a przy skardze dodaje wcześniejszą korespondencję i zestawienie przebiegu sprawy bez Twoich notatek. *E-mail* pobiera gotową wiadomość `.eml` z tym plikiem, do otwarcia w programie pocztowym. Dopóki w piśmie są puste `[pola]`, PDF i e-maila nie da się pobrać. Bez konta poczty Cerber niczego nie wysyła: robisz to sam, a przycisk *Wysłane* dodaje pismo na oś czasu z terminem odpowiedzi. *Do wiadomości* (DW) dopisuje kopię dla innego organu w piśmie i w e-mailu; termin liczy się tylko dla adresata. Niewysłany projekt jest widoczny na liście spraw.
 - **Wysyłanie po potwierdzeniu (opcjonalne).** Po wpisaniu konta poczty do `.env.local` projekt ma przycisk *Wyślij e-mailem…*: okno pokazuje odbiorców, treść, załączniki i uwagi kontroli, a pismo wychodzi dopiero po potwierdzeniu, tylko szyfrowanym połączeniem. Trafia od razu na oś czasu z terminem, kopią wiadomości i odpowiedzią serwera poczty. To dowód wysłania, nie doręczenia. Claude nie ma narzędzia do wysyłania.
 - **Ponaglenie samo gotowe.** Dzień po przekroczonym terminie w sprawie czeka projekt ponaglenia, a po zignorowanym ponagleniu projekt skargi do Rady Nadzorczej. Powstaje raz na termin, gdy Cerber jest otwarty lub działa `bun run remind`. Nie powstaje, gdy masz już projekt albo odpowiedź czeka na przeczytanie. Usuniętego projektu Cerber nie tworzy ponownie i żadnego nie wysyła.
-- **Przypomnienia poza aplikacją.** *Terminy do kalendarza* pobiera plik `.ics` z alarmami, a `bun run remind` pokazuje powiadomienie Windows (do Harmonogramu zadań).
+- **Przypomnienia poza aplikacją.** *Terminy do kalendarza* pobiera plik `.ics` z alarmami, a *Codzienne przypomnienie* na ekranie *Na dziś* włącza powiadomienie Windows o wybranej godzinie, także gdy Cerber jest zamknięty: dodaje zadanie do Harmonogramu zadań i usuwa je, gdy je wyłączysz. Przypomina też o rzeczach czekających w skrzynce. To samo ręcznie robi `bun run remind`.
 - **Demo.** *Wczytaj demo* dodaje fikcyjną spółdzielnię z regulaminem, wyciągiem ze statutu i sześcioma sprawami na każdym etapie, z datami liczonymi od dziś – jedna po terminie z gotowym ponagleniem, jedna z terminem za kilka dni, jedna bez terminu, jedna z wygenerowanym skanem odpowiedzi do analizy (powołuje się na nieistniejący § 9 – Claude powinien to wyłapać), eskalacja do Rady Nadzorczej z gotową analizą i sprawa zamknięta. *Usuń demo* usuwa tylko dane demo. Regulaminy i terminy z demo nie obowiązują w Twoich sprawach.
 - **Jasny lub ciemny.** Przełącznik na dole paska: jak w systemie, jasny, ciemny. Wybór zostaje w przeglądarce i nie miga przy starcie.
 
@@ -137,6 +138,7 @@ app/
   api/drafts/[caseId]/[id]     pismo do druku (?format=docx, pdf z załącznikami, eml)
   api/laws                     ustawa z API Sejmu
   api/calendar                 otwarte terminy jako .ics
+  api/reminders                codzienne przypomnienie: stan, włączenie, wyłączenie
   api/demo                     wczytanie / usunięcie danych demo
 proxy.ts                       API tylko dla żądań do 127.0.0.1 / localhost
 components/                    „Na dziś”, lista spraw, widok sprawy, formularze, regulaminy, ikony, motyw
@@ -169,6 +171,7 @@ lib/
   server/msg.ts                e-maile Outlooka (.msg): własny czytnik MS-CFB, bez zależności
   server/eml.ts                zapisane e-maile (.eml), bez zależności
   server/lawFetch.ts, docx.ts  teksty jednolite z API Sejmu; pismo w DOCX
+  server/schedule.ts           codzienne przypomnienie w Harmonogramie zadań Windows
   server/letterPdf.ts          pismo z załącznikami w jednym PDF
   server/demo.ts               „skan” odpowiedzi spółdzielni do demo
 ```

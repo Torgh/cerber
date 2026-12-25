@@ -39,6 +39,21 @@ export async function routine(): Promise<{ failed: string[] }> {
   return parse(await fetch("/api/routine", { method: "POST" }));
 }
 
+export interface ReminderState {
+  supported: boolean;
+  enabled: boolean;
+  time?: string;
+}
+
+/** The daily Windows notification: is it on, and at what time. */
+export async function loadReminder(): Promise<ReminderState> {
+  return parse(await fetch("/api/reminders", { cache: "no-store" }));
+}
+
+export async function saveReminder(time: string | null): Promise<ReminderState> {
+  return parse(await fetch("/api/reminders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ time }) }));
+}
+
 /** Sends a letter by e-mail, exactly the version and the recipients the user has just confirmed. */
 export async function sendLetter(input: { caseId: number; draftId: string; version: string; to: string; cc: string[] }): Promise<{ due?: string; rejected: string[] }> {
   return parse(await fetch("/api/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }));

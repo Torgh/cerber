@@ -58,6 +58,7 @@ export default function CaseList({
   today,
   dataDir,
   selected,
+  waiting,
   onSelect,
   onNew,
   demo,
@@ -66,6 +67,8 @@ export default function CaseList({
   today: string;
   dataDir: string;
   selected: number | null;
+  /** Things in the inbox. */
+  waiting: number;
   onSelect: (id: number | null) => void;
   onNew: () => void;
   demo: { show: boolean; has: boolean; busy: boolean; run: (load: boolean) => void };
@@ -98,10 +101,11 @@ export default function CaseList({
         <input type="search" placeholder="Szukaj w sprawach i pismach" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Szukaj spraw" />
       </div>
       <ul className="case-list">
-        {rows.length > 0 && !fq && (
+        {!fq && (
           <li className="today-link">
             <button className="case-item" aria-current={selected === null} onClick={() => onSelect(null)}>
               <span className="title">Na dziś</span>
+              {waiting > 0 && <span className="muted">skrzynka: {waiting}</span>}
             </button>
           </li>
         )}

@@ -7,7 +7,7 @@ import { nanoid } from "nanoid";
 import { addDays, deadlineFrom, formatDate, formatLong, isValidDate, today } from "./dates";
 import { filingRule, replyRule } from "./filing";
 import { inboxEvent, inboxMatches } from "./inbox";
-import { ccFor, replyLetter, withCc, withGroup, type LetterVariant } from "./letters";
+import { ccFor, fillBlanks, replyLetter, withCc, withGroup, type LetterVariant } from "./letters";
 import { nextStep } from "./nextStep";
 import { canonRef, splitSections } from "./rules";
 import { scopedDb } from "./scope";
@@ -1174,11 +1174,24 @@ export function setFilingRule(db: Db, rule: FilingRule) {
   touch(db);
 }
 
+/** The coop's or a person's data came later than the drafts: letters not sent yet get it in their blanks. */
+function fillDrafts(db: Db) {
+  for (const c of db.cases)
+    for (const d of c.drafts) {
+      if (d.sentAt) continue;
+      const { body, senderId } = fillBlanks(scopedDb(db, c), d);
+      if (body === d.body) continue;
+      Object.assign(d, { body, senderId });
+      touch(db, c);
+    }
+}
+
 export function saveCoop(db: Db, input: Coop): Coop | undefined {
   const t = (s?: string) => s?.trim() || undefined;
   db.coop = t(input.name)
     ? { name: input.name.trim(), address: t(input.address), adminName: t(input.adminName), adminAddress: t(input.adminAddress), email: t(input.email), adminEmail: t(input.adminEmail), city: t(input.city) }
     : undefined;
+  fillDrafts(db);
   touch(db);
   return db.coop;
 }
@@ -1219,6 +1232,7 @@ export function savePerson(db: Db, input: PersonInput & { id?: string }): Person
     p.proxyFor = undefined;
     p.proxyScope = undefined;
   }
+  fillDrafts(db);
   touch(db);
   return p;
 }

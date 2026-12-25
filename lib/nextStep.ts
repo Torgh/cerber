@@ -162,9 +162,9 @@ export function nextStep(c: Case, st: CaseStatus, rule?: DeadlineRule): Step | n
   if (c.stage === "draft")
     return {
       tone: "normal",
-      kicker: "Następny krok",
+      kicker: st.idleDays ? `Niezłożone od ${plDays(st.idleDays)}` : "Następny krok",
       title: "Złóż pismo",
-      text: "Dodaj zgłoszenie z datą złożenia lub doręczenia – od niej liczy się termin odpowiedzi.",
+      text: `${st.idleDays ? "Sprawa jest zapisana, ale nic nie poszło do spółdzielni. " : ""}Dodaj zgłoszenie z datą złożenia lub doręczenia – od niej liczy się termin odpowiedzi.`,
       primary: { type: "event", label: "Dodaj zgłoszenie", kind: "submitted" },
     };
 

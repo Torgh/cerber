@@ -9,6 +9,7 @@ import CaseView from "./CaseView";
 import { NewCase } from "./letters";
 import { Auto, Book, Chart, List, Moon, Sun } from "./icons";
 import RulesView from "./RulesView";
+import { StartWizard } from "./StartWizard";
 import StatsView from "./StatsView";
 import TodayView from "./TodayView";
 import { useTheme } from "./useTheme";
@@ -46,6 +47,9 @@ export default function App() {
   const [tab, setTab] = useState<"cases" | "rules" | "stats">("cases");
   const [selected, setSelected] = useState<number | null>(null);
   const [creating, setCreating] = useState<boolean | InboxItem>(false);
+  const [starting, setStarting] = useState(false);
+  /** On a phone: the list instead of "Na dziś". */
+  const [list, setList] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
   const [theme, cycleTheme] = useTheme();
   const detail = useRef<HTMLElement>(null);
@@ -126,6 +130,7 @@ export default function App() {
   const select = (id: number | null) => {
     window.location.hash = id ? `sprawa-${id}` : "";
     setSelected(id);
+    setList(false);
   };
 
   const rows = useMemo(() => {
@@ -176,7 +181,10 @@ export default function App() {
       <nav className="rail" aria-label="Główna">
         {/* eslint-disable-next-line @next/next/no-img-element -- a static SVG, nothing to optimise */}
         <img className="logo" src="/icon-small.svg" width={34} height={34} alt="Cerber" />
-        <button className="rail-btn" aria-label="Sprawy" title="Sprawy" aria-current={tab === "cases" ? "page" : undefined} onClick={() => setTab("cases")}>
+        <button className="rail-btn" aria-label="Sprawy" title="Sprawy" aria-current={tab === "cases" ? "page" : undefined} onClick={() => {
+            setTab("cases");
+            setList(true);
+          }}>
           <List />
           <span>Sprawy</span>
           {overdue > 0 && <span className="badge">{overdue}</span>}
@@ -197,12 +205,13 @@ export default function App() {
       </nav>
 
       {tab === "cases" ? (
-        <div className={`main${current ? " has-case" : ""}`}>
+        <div className={`main${current ? " has-case" : list ? " list" : ""}`}>
           <CaseList
             rows={rows}
             today={state.today}
             dataDir={state.dataDir}
             selected={selected}
+            waiting={state.db.inbox.length}
             onSelect={select}
             onNew={() => setCreating(true)}
             demo={{ show: hasDemo || !hasOwn, has: hasDemo, busy: demoBusy, run: runDemo }}
@@ -211,30 +220,31 @@ export default function App() {
             {error && <div className="error">{error}</div>}
             {unread.length > 0 && <div className="error">Nie udało się odczytać z folderu skrzynki: {unread.join(", ")}.</div>}
             {current ? (
-              <CaseView key={current.id} app={app} c={current} start={start?.id === current.id ? start.step : undefined} onStarted={started} onBack={() => select(null)} />
-            ) : state.db.cases.length ? (
-              <TodayView app={app} rows={rows} />
+              <CaseView key={current.id} app={app} c={current} start={start?.id === current.id ? start.step : undefined} onStarted={started} onBack={() => { select(null); setList(true); }} />
             ) : (
-              <div className="empty">
-                <div>
-                  <p>Nie ma jeszcze żadnych spraw.</p>
-                  <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
-                    <button className="btn primary" onClick={() => setCreating(true)}>
-                      Nowa sprawa
-                    </button>
-                    {!hasDemo && (
-                      <button className="btn" disabled={demoBusy} onClick={() => runDemo(true)}>
-                        Wczytaj dane demo
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <TodayView
+                app={app}
+                rows={rows}
+                onNew={() => setCreating(true)}
+                onStart={() => setStarting(true)}
+                onList={() => setList(true)}
+                demo={hasDemo || demoBusy ? undefined : () => void runDemo(true)}
+              />
             )}
           </section>
         </div>
       ) : (
         <div className="main single">{tab === "rules" ? <RulesView app={app} /> : <StatsView app={app} />}</div>
+      )}
+      {starting && (
+        <StartWizard
+          app={app}
+          onClose={() => setStarting(false)}
+          onNewCase={() => {
+            setStarting(false);
+            setCreating(true);
+          }}
+        />
       )}
       {creating && (
         <NewCase
