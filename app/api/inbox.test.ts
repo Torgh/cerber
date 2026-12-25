@@ -11,6 +11,7 @@ import { samplePdf, withTempDataDir } from "@/lib/testUtils";
 import { POST as act } from "./action/route";
 import { GET as file } from "./files/[id]/route";
 import { POST as inbox } from "./inbox/route";
+import { POST as routine } from "./routine/route";
 import { POST as upload } from "./upload/route";
 
 withTempDataDir();
@@ -115,7 +116,20 @@ describe("the watched folder", () => {
 
   it("is off without a folder, also when asked by the page", async () => {
     vi.stubEnv("CERBER_INBOX_DIR", "");
-    const res = await inbox(new Request(`${ORIGIN}/api/inbox`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: "{}" }));
-    expect(await res.json()).toEqual({ taken: 0, failed: [] });
+    const res = await routine(new Request(`${ORIGIN}/api/routine`, { method: "POST", headers }));
+    expect(await res.json()).toEqual({ taken: 0, failed: [], prepared: [] });
+    expect((await routine(new Request(`${ORIGIN}/api/routine`, { method: "POST", headers: { Origin: "https://example.org" } }))).status).toBe(403);
+  });
+
+  it("prepares a reminder for a missed deadline in the same round", async () => {
+    await mutate((db) => {
+      const c = ops.createCase(db, { title: "Winda", category: "defect" });
+      ops.addEvent(db, c.id, { date: "2020-01-02", kind: "submitted", replyDeadline: { days: 14, basis: "manual" } });
+    });
+    const ask = async () => (await routine(new Request(`${ORIGIN}/api/routine`, { method: "POST", headers }))).json();
+    expect((await ask()).prepared).toEqual([{ caseId: 1, title: "Ponaglenie: Winda" }]);
+    const { updatedAt } = await readDb();
+    expect((await ask()).prepared).toEqual([]);
+    expect((await readDb()).updatedAt).toBe(updatedAt);
   });
 });

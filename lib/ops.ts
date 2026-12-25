@@ -6,8 +6,11 @@
 import { nanoid } from "nanoid";
 import { deadlineFrom, formatLong, isValidDate } from "./dates";
 import { filingRule, replyRule } from "./filing";
-import { ccFor, withCc } from "./letters";
+import { inboxEvent, inboxMatches } from "./inbox";
+import { ccFor, replyLetter, withCc, type LetterVariant } from "./letters";
+import { nextStep } from "./nextStep";
 import { canonRef, splitSections } from "./rules";
+import { caseStatus } from "./status";
 import { TEMPLATE_FIELDS, unknownFields } from "./template";
 import {
   OUTGOING_KINDS,
@@ -814,6 +817,35 @@ export function addDraft(db: Db, caseId: number, title: string, body: string, me
   c.drafts.push(d);
   touch(db, c);
   return d;
+}
+
+/**
+ * Cases where the cooperative's time has passed and nothing is prepared yet. Not when a reply is waiting to be read, in
+ * the case or in the inbox: a reminder would then claim something untrue.
+ */
+export function lettersDue(db: Db, today: string): { c: Case; deadline: Deadline; variant: LetterVariant }[] {
+  const arrived = new Set(db.inbox.filter((x) => inboxEvent(db, x, today).kind === "response").map((x) => inboxMatches(db, x)[0]?.caseId));
+  return db.cases.flatMap((c) => {
+    if (c.demo || arrived.has(c.id)) return [];
+    const st = caseStatus(c, today);
+    if (st.unsent.length || st.toAnalyze.length) return [];
+    const deadline = st.open.find((s) => s.state === "late" && s.deadline.party === "coop" && !s.chased)?.deadline;
+    const action = deadline && nextStep(c, st)?.primary;
+    // An outside body is not the cooperative: its reminder is for the user to decide.
+    if (!deadline || deadline.authority || deadline.prepared === deadline.due || action?.type !== "compose") return [];
+    return [{ c, deadline, variant: action.variant }];
+  });
+}
+
+/** Prepares the letter the next step asks for, once for each missed date. It is a draft: only the user sends it. */
+export function prepareLetters(db: Db, today: string): { caseId: number; draft: Draft }[] {
+  return lettersDue(db, today).map(({ c, deadline, variant }) => {
+    const { title, body, ...meta } = replyLetter(db, c, today, { variant });
+    const draft = addDraft(db, c.id, title, body, meta);
+    draft.auto = deadline.id;
+    deadline.prepared = deadline.due;
+    return { caseId: c.id, draft };
+  });
 }
 
 export function getDraft(c: Case, draftId: string): Draft {

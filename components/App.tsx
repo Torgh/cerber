@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { caseRank, caseStatus } from "@/lib/status";
 import type { StepAction } from "@/lib/nextStep";
 import type { InboxItem, Db } from "@/lib/types";
-import { demo, loadState, scanInbox } from "./api";
+import { demo, loadState, routine } from "./api";
 import CaseList from "./CaseList";
 import CaseView from "./CaseView";
 import { NewCase } from "./letters";
@@ -83,10 +83,10 @@ export default function App() {
     };
   }, []);
 
-  // The watched folder is read only while Cerber is open; without one the answer is empty at once.
+  // Cerber works only while it is open: it looks into the watched folder and prepares letters for missed deadlines.
   useEffect(() => {
     const look = () =>
-      void scanInbox()
+      void routine()
         .then((r) => setUnread(r.failed))
         .catch(() => {});
     look();

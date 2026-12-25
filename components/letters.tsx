@@ -786,7 +786,7 @@ export function DraftItem({
         <summary>
           <strong style={{ flex: 1 }}>{d.title}</strong>
           <span className={d.sentAt ? "muted" : "tone-soon"} style={{ fontSize: 12 }}>
-            {d.sentAt ? `wysłany ${formatDate(d.sentAt)}` : `${formatDate(d.at.slice(0, 10))} · do wysłania`}
+            {d.sentAt ? `wysłany ${formatDate(d.sentAt)}` : `${formatDate(d.at.slice(0, 10))} · ${d.auto && !d.editedAt ? "przygotowany przez Cerbera, sprawdź" : "do wysłania"}`}
           </span>
         </summary>
         <pre>{body}</pre>

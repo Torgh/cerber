@@ -48,7 +48,7 @@ export function nextStep(c: Case, st: CaseStatus, rule?: DeadlineRule): Step | n
       tone: "late",
       kicker: "Następny krok",
       title: unsent ? "Wyślij projekt pisma" : again ? "Skarga do Rady Nadzorczej" : "Wyślij ponaglenie",
-      text: `${authority ?? "Spółdzielnia"}: termin minął ${formatDate(due)}${source ? ` (${source})` : ""}. ${unsent ? `Projekt „${unsent.title}” czeka na wysłanie.` : again ? "Ponaglenie zostało bez odpowiedzi." : "Cerber przygotuje projekt ponaglenia."}`,
+      text: `${authority ?? "Spółdzielnia"}: termin minął ${formatDate(due)}${source ? ` (${source})` : ""}. ${unsent ? `${unsent.auto ? "Cerber przygotował projekt" : "Projekt"} „${unsent.title}”${unsent.auto ? ". Sprawdź go i wyślij." : " czeka na wysłanie."}` : again ? "Ponaglenie zostało bez odpowiedzi." : "Cerber przygotuje projekt ponaglenia."}`,
       primary: unsent ? { type: "open-draft", label: "Otwórz projekt", draftId: unsent.id } : { type: "compose", label: again ? "Przygotuj skargę" : "Przygotuj ponaglenie", variant: again ? "council" : "reminder" },
       secondary: { type: "event", label: "Wysłane", kind: unsent?.kind ?? (again ? "appeal" : "reminder"), draftId: unsent?.id },
     };
@@ -102,6 +102,16 @@ export function nextStep(c: Case, st: CaseStatus, rule?: DeadlineRule): Step | n
       primary: { type: "deadline", label: "Ustaw termin" },
     };
   }
+  // Cerber prepared it for a missed deadline, and that deadline is settled now.
+  if (unsent?.auto && !st.open.some((s) => s.deadline.id === unsent.auto && s.state === "late"))
+    return {
+      tone: "normal",
+      kicker: "Projekt czeka",
+      title: "Sprawdź, czy pismo jest jeszcze potrzebne",
+      text: `„${unsent.title}” Cerber przygotował po przekroczonym terminie, który jest już załatwiony. Popraw projekt albo go usuń.`,
+      primary: { type: "open-draft", label: "Otwórz projekt", draftId: unsent.id },
+      secondary: { type: "event", label: "Wysłane", draftId: unsent.id },
+    };
   if (unsent)
     return {
       tone: "normal",
