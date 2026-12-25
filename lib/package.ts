@@ -45,6 +45,15 @@ function organEmail(db: Pick<Db, "coop">, to: Addressee | undefined): string | u
   return to === "admin" ? (db.coop.adminEmail ?? db.coop.email) : db.coop.email;
 }
 
+/** One bare address, safe to put in a header. */
+export function validEmail(x: string): boolean {
+  const [name, domain, ...more] = x.split("@");
+  return !!name && !!domain && !more.length && !/[\s<>,;:"\\()[\]]/.test(x) && domain.includes(".") && domain.split(".").every(Boolean);
+}
+
+/** Changes with every edit of the draft: what the user confirmed is what goes out. */
+export const draftVersion = (d: Draft) => `${d.editedAt ?? d.at}/${d.body.length}/${d.files?.map((f) => f.id).join(",") ?? ""}`;
+
 const b64 = (data: Uint8Array | string) =>
   Buffer.from(data as string)
     .toString("base64")
@@ -63,17 +72,18 @@ function encodeHeader(s: string): string {
   return [...words, cur].map((w) => `=?UTF-8?B?${Buffer.from(w).toString("base64")}?=`).join("\r\n ");
 }
 
-/** An unsent e-mail (X-Unsent) that Outlook opens ready to look over and send. Cerber itself sends nothing. */
-export function letterEml(input: { to?: string; cc?: string[]; subject: string; body: string; date: string; pdf: Uint8Array; name: string }): string {
-  const valid = (x: string) => /^[^\s@<>,;:"]+@[^\s@<>,;:"]+$/.test(x);
+/** The letter as an e-mail: unsent (X-Unsent), for Outlook to open ready to look over, or with `sent` the message Cerber sends. */
+export function letterEml(input: { to?: string; cc?: string[]; subject: string; body: string; date: string; pdf: Uint8Array; name: string; attachments?: { name: string; mime: string; data: Uint8Array }[]; sent?: { from: string; at: Date; id: string } }): string {
   const to = input.to?.trim();
-  const cc = (input.cc ?? []).map((x) => x.trim()).filter(valid);
+  const cc = (input.cc ?? []).map((x) => x.trim()).filter(validEmail);
   const boundary = `cerber-${Buffer.from(input.pdf.slice(0, 64)).toString("hex").slice(-24)}-${input.pdf.byteLength}`;
+  const attach = (name: string, mime: string, data: Uint8Array) => [`--${boundary}`, `Content-Type: ${/^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime : "application/octet-stream"}`, "Content-Transfer-Encoding: base64", `Content-Disposition: attachment; filename*=UTF-8''${encodeURIComponent(name)}`, "", b64(data)];
   return [
-    ...(to && valid(to) ? [`To: ${to}`] : []),
+    ...(input.sent ? [`From: ${input.sent.from}`, `Date: ${input.sent.at.toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${input.sent.id}>`] : []),
+    ...(to && validEmail(to) ? [`To: ${to}`] : []),
     ...(cc.length ? [`Cc: ${cc.join(", ")}`] : []),
     `Subject: ${encodeHeader(input.subject)}`,
-    "X-Unsent: 1",
+    ...(input.sent ? [] : ["X-Unsent: 1"]),
     "MIME-Version: 1.0",
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
     "",
@@ -82,12 +92,8 @@ export function letterEml(input: { to?: string; cc?: string[]; subject: string; 
     "Content-Transfer-Encoding: base64",
     "",
     b64(letterBody(input.body, input.date)),
-    `--${boundary}`,
-    "Content-Type: application/pdf",
-    "Content-Transfer-Encoding: base64",
-    `Content-Disposition: attachment; filename*=UTF-8''${encodeURIComponent(input.name)}`,
-    "",
-    b64(input.pdf),
+    ...attach(input.name, "application/pdf", input.pdf),
+    ...(input.attachments ?? []).flatMap((a) => attach(a.name, a.mime, a.data)),
     `--${boundary}--`,
     "",
   ].join("\r\n");

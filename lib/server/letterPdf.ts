@@ -48,6 +48,11 @@ function wrap(ctx: Pick<CanvasRenderingContext2D, "measureText">, text: string, 
 }
 
 export async function packagePdf(db: Db, c: Case, d: Draft, date: string): Promise<Uint8Array> {
+  return (await packageFiles(db, c, d, date)).pdf;
+}
+
+/** The PDF, the files that could not become its pages, to attach beside it, and the names of those that are gone from the disk. */
+export async function packageFiles(db: Db, c: Case, d: Draft, date: string): Promise<{ pdf: Uint8Array; apart: { name: string; mime: string; data: Uint8Array }[]; missing: string[] }> {
   const { PDFDocument, loadImage } = await import("@napi-rs/canvas");
   const doc = new PDFDocument({ title: d.title });
 
@@ -81,7 +86,7 @@ export async function packagePdf(db: Db, c: Case, d: Draft, date: string): Promi
     ctx.drawImage(img, (W - img.width * k) / 2, (H - img.height * k) / 2, img.width * k, img.height * k);
     doc.endPage();
   };
-  const failed: string[] = [];
+  const failed: FileRef[] = [];
   const attach = async (f: FileRef) => {
     const data = await readStored(f);
     if (f.mime === "application/pdf") {
@@ -104,11 +109,12 @@ export async function packagePdf(db: Db, c: Case, d: Draft, date: string): Promi
     try {
       await attach(f);
     } catch {
-      failed.push(f.name);
+      failed.push(f);
     }
   }
   for (const x of plan.chronologies) write(chronology(x, db, date).map((l) => ({ text: l.text, bold: l.heading, size: l.heading ? 13 : 11 })));
-  const apart = [...plan.apart.map((f) => f.name), ...failed];
-  if (apart.length) write([{ text: "Załączniki przekazane osobno", bold: true }, { text: "" }, ...apart.map((text) => ({ text: `- ${text}` }))]);
-  return new Uint8Array(doc.close());
+  const apart = [...plan.apart, ...failed];
+  if (apart.length) write([{ text: "Załączniki przekazane osobno", bold: true }, { text: "" }, ...apart.map((f) => ({ text: `- ${f.name}` }))]);
+  const read = await Promise.all(apart.map(async (f) => ({ name: f.name, mime: f.mime, data: await readStored(f).catch(() => undefined) })));
+  return { pdf: new Uint8Array(doc.close()), apart: read.flatMap((f) => (f.data ? [{ ...f, data: f.data }] : [])), missing: read.flatMap((f) => (f.data ? [] : [f.name])) };
 }

@@ -19,6 +19,8 @@ export interface AppState {
   reload: () => Promise<void>;
   /** The folder with the cases and scans. */
   dataDir: string;
+  /** The address letters are sent from; null when no mail account is set up. */
+  mailFrom: string | null;
   /** Shows a case, from any tab, and starts a step of it. */
   openCase: (id: number, step?: StepAction) => void;
   /** Opens another tab at one of its sections. */
@@ -35,7 +37,7 @@ const THEME_LABEL = { system: "Motyw: jak w systemie", light: "Motyw: jasny", da
 export default function App() {
   const [start, setStart] = useState<{ id: number; step: StepAction } | null>(null);
   const started = useCallback(() => setStart(null), []);
-  const [state, setState] = useState<{ db: Db; today: string; dataDir: string } | null>(null);
+  const [state, setState] = useState<{ db: Db; today: string; dataDir: string; mailFrom: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"cases" | "rules" | "stats">("cases");
   const [selected, setSelected] = useState<number | null>(null);

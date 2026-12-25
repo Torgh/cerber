@@ -636,6 +636,7 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
                     }}
                     copied={copied}
                     copy={copy}
+                    mailFrom={app.mailFrom}
                     onSent={() => setDialog({ kind: "event", draft: d })}
                     reload={reload}
                   />

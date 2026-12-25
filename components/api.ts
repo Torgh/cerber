@@ -20,10 +20,15 @@ export async function upload<T = unknown>(op: string, args: unknown, files: File
   return parse(await fetch("/api/upload", { method: "POST", body: form }));
 }
 
-export async function loadState(since?: string): Promise<{ db: Db; today: string; dataDir: string } | null> {
+export async function loadState(since?: string): Promise<{ db: Db; today: string; dataDir: string; mailFrom: string | null } | null> {
   const res = await fetch(`/api/state${since ? `?since=${encodeURIComponent(since)}` : ""}`, { cache: "no-store" });
   if (res.status === 204) return null;
   return parse(res);
+}
+
+/** Sends a letter by e-mail, exactly the version and the recipients the user has just confirmed. */
+export async function sendLetter(input: { caseId: number; draftId: string; version: string; to: string; cc: string[] }): Promise<{ due?: string; rejected: string[] }> {
+  return parse(await fetch("/api/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }));
 }
 
 export const fileUrl = (id: string) => `/api/files/${id}`;
