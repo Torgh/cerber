@@ -3,6 +3,7 @@ import { today } from "@/lib/dates";
 import { letterHtml } from "@/lib/letterView";
 import { getCase, getDraft, OpError } from "@/lib/ops";
 import { ccEmails, emailOf, letterEml } from "@/lib/package";
+import { signaturesHtml } from "@/lib/papers";
 import { emptyFields } from "@/lib/presend";
 import { readDb } from "@/lib/server/db";
 import { letterDocx } from "@/lib/server/docx";
@@ -18,7 +19,7 @@ const download = (data: Uint8Array | string, type: string, name: string) =>
 
 /**
  * A letter to print, or with ?format: docx = a Word document, pdf = the letter with its attachments in one file,
- * eml = an unsent e-mail with that file. The last two are ready to send, so a letter with blanks is refused; a
+ * eml = an unsent e-mail with that file, signatures = the sheet for the neighbours' signatures. PDF and e-mail are ready to send, so a letter with blanks is refused; a
  * printed page or a Word file can still be filled in by hand.
  */
 export async function GET(req: Request, ctx: { params: Promise<{ caseId: string; draftId: string }> }) {
@@ -39,7 +40,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ caseId: string;
       if (format === "pdf") return download(pdf, "application/pdf", `${name}.pdf`);
       return download(letterEml({ to: emailOf(db, d), cc: ccEmails(db, d), subject: d.title, body: d.body, date, pdf, name: `${name}.pdf`, attachments: apart }), "message/rfc822", `${name}.eml`);
     }
-    return new NextResponse(letterHtml(d.title, d.body, date), {
+    if (format === "signatures" && !d.group) throw new OpError("To pismo nie jest zbiorowe.", 404);
+    return new NextResponse(format === "signatures" ? signaturesHtml(db, d, date) : letterHtml(d.title, d.body, date), {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",

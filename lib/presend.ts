@@ -71,7 +71,8 @@ export function presend(db: Db, c: Case, d: Draft, today: string): Check[] {
     if (since.length) add("warn", `${doc.title}: po tekście w bazie weszły w życie zmiany (${since.length}). Porównaj powołany przepis z ISAP.`);
   }
 
-  if (/załącz/i.test(d.body) && !d.files?.length) add("warn", "Pismo wspomina o załącznikach, a do projektu nie dodano plików.");
+  if (d.group && !d.files?.length) add("warn", "Pismo zbiorowe: wydrukuj listę podpisów, zbierz podpisy i dodaj jej skan do projektu.");
+  else if (/załącz/i.test(d.body) && !d.files?.length) add("warn", "Pismo wspomina o załącznikach, a do projektu nie dodano plików.");
   const appeal = c.deadlines.find((x) => x.appeal && x.party === "me" && !x.doneAt && !x.dropped);
   if (kind === "appeal" && appeal && appeal.due < today) add("bad", `Termin na odwołanie minął (${appeal.source ?? "statut"}). Rozważ skargę zamiast odwołania.`);
   const age = daysBetween((d.editedAt ?? d.at).slice(0, 10), today);

@@ -771,10 +771,13 @@ const draftFields = {
   days: z.number().int().min(0).optional().describe("Termin wyznaczony w tym piśmie, w dniach (tylko gdy podał go użytkownik); po wysłaniu będzie pilnowany. 0 czyści"),
   meets_deadline: z.string().optional().describe("id własnego terminu użytkownika, który to pismo spełni; \"\" czyści"),
   also_cases: z.array(z.number().int()).optional().describe("Numery innych spraw, których też dotyczy – po wysłaniu trafi na ich osie czasu"),
+  group: z.boolean().optional().describe("Pismo zbiorowe, które popierają też sąsiedzi: dopisuje zdanie o liście podpisów i daje arkusz do druku. false cofa"),
+  neighbours: z.array(z.string()).optional().describe("Kto podpisze, „imię i nazwisko, adres” – tylko osoby podane przez użytkownika"),
   files: z.array(z.string()).optional().describe("Pełne ścieżki załączników (zdjęcia, skany) – zostaną skopiowane"),
 };
-type DraftFields = { kind?: string; addressee?: string; cc?: string[]; authority?: string; sender_id?: string; days?: number; meets_deadline?: string; also_cases?: number[] };
-const draftMeta = (a: DraftFields, files: FileRef[]) => ({ kind: a.kind, addressee: a.addressee, cc: a.cc, authority: a.authority, senderId: a.sender_id, replyDays: a.days, meets: a.meets_deadline, also: a.also_cases, files: files.length ? files : undefined }) as ops.DraftMeta;
+const groupInput = (a: { group?: boolean; neighbours?: string[] }) => (a.group === false ? null : (a.neighbours ?? (a.group ? [] : undefined)));
+type DraftFields = { kind?: string; addressee?: string; cc?: string[]; authority?: string; sender_id?: string; days?: number; meets_deadline?: string; also_cases?: number[]; group?: boolean; neighbours?: string[] };
+const draftMeta = (a: DraftFields, files: FileRef[]) => ({ kind: a.kind, addressee: a.addressee, cc: a.cc, authority: a.authority, senderId: a.sender_id, replyDays: a.days, meets: a.meets_deadline, also: a.also_cases, group: groupInput(a), files: files.length ? files : undefined }) as ops.DraftMeta;
 
 tool("get_draft", "Pełna treść projektu pisma, z załącznikami i kontrolą przed wysłaniem.", { case_id: z.number().int(), draft_id: z.string() }, async ({ case_id, draft_id }) => {
   const db = await readDb();
@@ -821,7 +824,7 @@ tool(
       if (caution) hints.push(caution);
     }
     const member = memberNeeded(db, c);
-    if (member) hints.push(`Pismo powinien złożyć członek (${member}); nadawca: ${db.people.find((p) => p.id === (sender_id ?? bestSender(db, c)))?.name ?? "nie wybrano"}.`);
+    if (member) hints.push(`Pismo powinien złożyć członek (${member}); nadawca: ${db.people.find((p) => p.id === (sender_id ?? bestSender(db, c)))?.name ?? "nie wybrano"}. Gdy podpisuje kto inny: wzór pełnomocnictwa do druku http://127.0.0.1:3200/api/papers?case=${c.id}.`);
     for (const i of reply?.analysis?.issues ?? []) hints.push(`Ustalenie z analizy (nie trafia do pisma): ${i.text}${i.source ? ` (${i.source})` : ""}`);
     const joint = JOINT_VARIANTS.includes(v) ? jointCases(db, c).filter((x) => !also_cases?.includes(x.id)) : [];
     if (joint.length) hints.push(`Można połączyć w jedno pismo (also_cases): ${joint.map((x) => `#${x.id} ${x.title}`).join("; ")}.`);
@@ -857,6 +860,8 @@ tool(
     cc: ccField,
     authority: draftFields.authority,
     sender_id: draftFields.sender_id,
+    group: draftFields.group,
+    neighbours: draftFields.neighbours,
     files: draftFields.files,
     inbox_id: z.string().optional().describe("Rzecz ze skrzynki, od której zaczyna się sprawa: jej pliki trafią do projektu"),
   },
@@ -881,7 +886,7 @@ tool(
       });
       const start = (db: Db, input: Parameters<typeof ops.startCase>[1]) => (a.inbox_id ? ops.startFromInbox(db, a.inbox_id, input) : ops.startCase(db, input));
       const { case: c, draft } = await mutate((db) =>
-        start(db, { title: a.title, category: cat, description: a.facts, urgent: a.urgent ?? guessUrgent(topic, a.title, a.facts), topic: topic.key, draft: { ...letter, body: a.body ?? letter.body, files: refs } }),
+        start(db, { title: a.title, category: cat, description: a.facts, urgent: a.urgent ?? guessUrgent(topic, a.title, a.facts), topic: topic.key, draft: { ...letter, body: a.body ?? letter.body, group: groupInput(a), files: refs } }),
       );
       const db = await readDb();
       const own = ownRules(db.rules, topic, `${a.title} ${a.facts}`, 4);
@@ -925,7 +930,7 @@ tool(
       );
       const db = await readDb();
       return text(
-        `Zapisano projekt „${d.title}” [${d.id}]. Druk: http://127.0.0.1:3200/api/drafts/${case_id}/${d.id} (?format=docx – Word, ?format=pdf – z załącznikami, ?format=eml – gotowy e-mail). Gdy użytkownik go wyśle, zapisz to send_draft z datą złożenia lub doręczenia.\n${draftReport(db, ops.getCase(db, case_id), d)}`,
+        `Zapisano projekt „${d.title}” [${d.id}]. Druk: http://127.0.0.1:3200/api/drafts/${case_id}/${d.id} (?format=docx – Word, ?format=pdf – z załącznikami, ?format=eml – gotowy e-mail${d.group ? ", ?format=signatures – lista podpisów sąsiadów" : ""}). Gdy użytkownik go wyśle, zapisz to send_draft z datą złożenia lub doręczenia.\n${draftReport(db, ops.getCase(db, case_id), d)}`,
       );
     } catch (err) {
       await dropFiles(refs);

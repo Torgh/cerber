@@ -7,7 +7,7 @@ import { nanoid } from "nanoid";
 import { deadlineFrom, formatLong, isValidDate } from "./dates";
 import { filingRule, replyRule } from "./filing";
 import { inboxEvent, inboxMatches } from "./inbox";
-import { ccFor, replyLetter, withCc, type LetterVariant } from "./letters";
+import { ccFor, replyLetter, withCc, withGroup, type LetterVariant } from "./letters";
 import { nextStep } from "./nextStep";
 import { canonRef, splitSections } from "./rules";
 import { caseStatus } from "./status";
@@ -778,7 +778,10 @@ export function completeCase(db: Db, caseId: number, input: CompleteInput, today
 }
 
 /** What a draft becomes when it is sent. */
-export type DraftMeta = Pick<Draft, "kind" | "addressee" | "cc" | "authority" | "senderId" | "files" | "replyDays" | "meets" | "also">;
+export type DraftMeta = Pick<Draft, "kind" | "addressee" | "cc" | "authority" | "senderId" | "files" | "replyDays" | "meets" | "also"> & {
+  /** Neighbours who support the letter; null: it is not a group letter any more. */
+  group?: string[] | null;
+};
 
 function applyDraftMeta(db: Db, c: Case, d: Draft, m: Partial<Record<keyof DraftMeta, unknown>>) {
   const meta = m as Partial<DraftMeta>;
@@ -792,6 +795,10 @@ function applyDraftMeta(db: Db, c: Case, d: Draft, m: Partial<Record<keyof Draft
   if (meta.cc !== undefined || (d.cc && meta.addressee !== undefined)) {
     d.cc = checkCc(meta.cc ?? d.cc, d.addressee);
     d.body = withCc(d.body, d.cc);
+  }
+  if (meta.group !== undefined) {
+    d.group = meta.group ? [...new Set(meta.group.map((x) => x.trim()).filter(Boolean))] : undefined;
+    d.body = withGroup(d.body, !!d.group, d.cc);
   }
   if (meta.senderId !== undefined) d.senderId = meta.senderId || undefined;
   if (meta.replyDays !== undefined) {

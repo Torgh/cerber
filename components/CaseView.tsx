@@ -2,6 +2,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { daysBetween, formatDate, plDays } from "@/lib/dates";
 import { missingData } from "@/lib/complete";
+import { signerHint } from "@/lib/papers";
 import { ladder } from "@/lib/escalation";
 import { excuseByKey } from "@/lib/excuses";
 import { eventDates, personText } from "@/lib/format";
@@ -252,6 +253,8 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
   };
 
   const bare = new Set(unproven(c).map((e) => e.id));
+  const hint = signerHint(db, c);
+  const attorneyUrl = `/api/papers?case=${c.id}${hint?.member ? `&member=${hint.member.id}` : ""}${hint ? `&proxy=${hint.sender.id}` : ""}`;
   const missing = c.stage === "closed" ? 0 : missingData(c).count;
 
   // Timeline, newest first: events, open deadlines on their day, today.
@@ -535,6 +538,26 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
 
         <aside className="side">
           {step && <StepCard step={step} copied={copied} onRun={runStep} className="step-side" />}
+
+          {hint && (
+            <div className="panel">
+              <h2 className="label" style={{ margin: 0 }}>
+                Podpisuje członek
+              </h2>
+              <p className="muted" style={{ margin: "6px 0 10px", fontSize: 13 }}>
+                Takie pismo składa członek spółdzielni ({hint.why}), a ostatnie wysłano od: {hint.sender.name}.{" "}
+                {hint.member ? `Następne niech podpisze ${hint.member.name}. Gdy podpisuje kto inny, dołącz pełnomocnictwo; spółdzielnia może mimo to żądać podpisu członka.` : "Dodaj członka w zakładce Zestawienie, w części Osoby."}
+              </p>
+              <div className="toolbar">
+                <a className="btn small" href={attorneyUrl} target="_blank" rel="noreferrer">
+                  Pełnomocnictwo do druku
+                </a>
+                <a className="btn small" href={`${attorneyUrl}&format=docx`}>
+                  DOCX
+                </a>
+              </div>
+            </div>
+          )}
 
           {missing > 0 && (
             <div className="panel">
