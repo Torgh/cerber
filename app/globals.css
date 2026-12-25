@@ -143,9 +143,9 @@ a {
   height: 16px;
   padding: 0 4px;
   border-radius: 8px;
-  background: var(--late);
+  background: var(--late-2); /* white on --late is too faint in the dark theme */
   color: #fff;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   line-height: 16px;
 }
@@ -1395,11 +1395,6 @@ textarea.letter {
   cursor: pointer;
 }
 
-.modal label.radio:has(> span:not(.chip)) {
-  flex-wrap: nowrap;
-  align-items: start;
-}
-
 .point-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(120px, 210px) auto;
@@ -1578,11 +1573,19 @@ legend {
   padding: 0 4px;
 }
 
+/* The text wraps beside its button, never under it. */
 .radio {
   display: flex;
   gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
+  align-items: start;
+}
+
+.radio > :is(input, .chip) {
+  flex: none;
+}
+
+.radio > input {
+  margin-top: 4px;
 }
 
 /* ---------- empty / rules ---------- */
@@ -1817,6 +1820,7 @@ a.chip {
 }
 
 .setup-head {
+  flex-wrap: wrap;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1825,6 +1829,10 @@ a.chip {
 
 .setup-head h2 {
   margin: 0;
+}
+
+.inbox-drop + .muted {
+  margin-top: 6px;
 }
 
 .setup ul {

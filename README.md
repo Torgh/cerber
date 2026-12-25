@@ -8,9 +8,9 @@
 
 ## Funkcje
 
-- **Na dziś.** Ekran startowy zbiera następny krok z każdej sprawy, która czegoś wymaga, i najbliższe terminy ze wszystkich spraw. Projekt pisma lub właściwy formularz otwiera się stąd jednym kliknięciem.
-- **Pierwszy start.** Pusta aplikacja prowadzi przez cztery kroki: spółdzielnia, nadawca, statut, ustawy i przypomnienie. Każdy można pominąć i wrócić do niego z *Dokończ konfigurację*.
-- **Dokończ konfigurację.** Dopóki brakuje danych spółdzielni, adresu nadawcy, ustaw albo terminów odwołań, *Na dziś* pokazuje, co uzupełnić, z przyciskiem do właściwego miejsca. Dane dopisane później trafiają same w puste `[pola]` niewysłanych projektów; reszta ich treści się nie zmienia.
+- **Na dziś.** Ekran startowy zaczyna się od następnego kroku w każdej sprawie, która czegoś wymaga (tę samą liczbę pokazuje menu), a niżej ma najbliższe terminy ze wszystkich spraw. Projekt pisma lub właściwy formularz otwiera się stąd jednym kliknięciem.
+- **Pierwszy start.** Pusta aplikacja prowadzi przez cztery kroki: spółdzielnia, nadawca, statut, ustawy i przypomnienie. Każdy można pominąć i wrócić do niego z *Konfiguracji*.
+- **Konfiguracja.** Dopóki brakuje danych spółdzielni, adresu nadawcy, ustaw albo terminów odwołań, *Na dziś* pokazuje, co uzupełnić, z przyciskiem do właściwego miejsca. Dane dopisane później trafiają same w puste `[pola]` niewysłanych projektów; reszta ich treści się nie zmienia.
 - **Lista według pilności.** Sprawy są podzielone na *Wymaga działania* (po terminie, odpowiedź do analizy, brak terminu), *W toku* i *Zamknięte*. Każdy wiersz pokazuje jedną dużą liczbę: **+26** dni po terminie na czerwono, **5** dni do terminu na bursztynowo, **?** gdy brakuje terminu, **skan** gdy odpowiedź czeka na analizę – oraz pasek, ile terminu już minęło.
 - **Szukanie.** Pole nad listą przeszukuje całą sprawę: opis, zdarzenia i notatki, treść pism, analizy, terminy i nazwy plików.
 - **Odpowiedź po zamknięciu.** Gdy do zamkniętej sprawy dodasz nową odpowiedź, sprawa wraca do *Wymaga działania* i pyta, czy ją otworzyć. Dopóki nie zdecydujesz, jej wynik zostaje.

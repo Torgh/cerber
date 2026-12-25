@@ -1,8 +1,8 @@
 "use client";
 import { formatDate, plDays, plural } from "@/lib/dates";
-import { nextStep, opensForm, type Step, type StepAction } from "@/lib/nextStep";
+import { needsAction, nextStep, opensForm, type Step, type StepAction } from "@/lib/nextStep";
 import { scopedDb } from "@/lib/scope";
-import { ACTION_FLAGS, type CaseStatus } from "@/lib/status";
+import type { CaseStatus } from "@/lib/status";
 import type { Case } from "@/lib/types";
 import type { AppState } from "./App";
 import { CaseLink } from "./CaseLink";
@@ -41,7 +41,7 @@ export default function TodayView({
   const inbox = app.db.inbox.length;
   const { copied, copy } = useCopy();
   const todo = rows.flatMap(({ c, s }) => {
-    if (!s.flags.includes("my-soon") && !s.flags.some((f) => ACTION_FLAGS.includes(f))) return [];
+    if (!needsAction(c, s)) return [];
     const step = nextStep(
       c,
       s,
@@ -86,8 +86,6 @@ export default function TodayView({
           </div>
         )}
       </header>
-      <InboxPanel app={app} />
-      <SetupCard app={app} onStart={onStart} />
       {todo.length > 0 && (
         <div className="today-steps">
           {todo.map(({ c, step }) => (
@@ -100,6 +98,8 @@ export default function TodayView({
           ))}
         </div>
       )}
+      <InboxPanel app={app} />
+      <SetupCard app={app} open={!rows.length} onStart={onStart} />
       <section className="panel">
         <h2 className="label" style={{ margin: 0 }}>
           Najbliższe terminy

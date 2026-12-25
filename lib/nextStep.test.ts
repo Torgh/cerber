@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { plural } from "./dates";
-import { nextStep } from "./nextStep";
+import { needsAction, nextStep } from "./nextStep";
 import * as ops from "./ops";
 import { replyRecords } from "./stats";
 import { caseStatus } from "./status";
@@ -25,6 +25,16 @@ function answered(nextStepText?: string) {
 }
 
 describe("next step", () => {
+  it("counts a case that waits for the user, also one with a deadline of mine close by", () => {
+    const { db, c } = waiting();
+    const needs = (day: string) => needsAction(c, caseStatus(c, day));
+    expect([needs("2026-10-05"), needs("2026-10-20")]).toEqual([false, true]);
+    ops.addDeadline(db, c.id, { party: "me", label: "Zadzwonić", due: "2026-10-07", basis: "manual" }, "2026-10-02");
+    expect(needs("2026-10-05")).toBe(true);
+    ops.updateCase(db, c.id, { stage: "closed" });
+    expect(needs("2026-10-20")).toBe(false);
+  });
+
   it("starts with the letter, then waits, then asks for a reminder", () => {
     const db = emptyDb();
     expect(step(ops.createCase(db, { title: "Szkic", category: "other" }), "2026-10-01")?.primary).toMatchObject({ type: "event", kind: "submitted" });
