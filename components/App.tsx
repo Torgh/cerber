@@ -16,8 +16,12 @@ export interface AppState {
   db: Db;
   today: string;
   reload: () => Promise<void>;
+  /** The folder with the cases and scans. */
+  dataDir: string;
   /** Shows a case, from any tab. */
   openCase: (id: number) => void;
+  /** Opens another tab at one of its sections. */
+  openTab: (tab: "rules" | "stats", section: string) => void;
 }
 
 function hashCase(): number | null {
@@ -28,7 +32,7 @@ function hashCase(): number | null {
 const THEME_LABEL = { system: "Motyw: jak w systemie", light: "Motyw: jasny", dark: "Motyw: ciemny" } as const;
 
 export default function App() {
-  const [state, setState] = useState<{ db: Db; today: string } | null>(null);
+  const [state, setState] = useState<{ db: Db; today: string; dataDir: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"cases" | "rules" | "stats">("cases");
   const [selected, setSelected] = useState<number | null>(null);
@@ -126,7 +130,16 @@ export default function App() {
     setTab("cases");
     select(id);
   };
-  const app: AppState = { ...state, reload, openCase };
+  const openTab: AppState["openTab"] = (to, section) => {
+    setTab(to);
+    setTimeout(() => {
+      const el = document.getElementById(section);
+      const box = el?.querySelector("details");
+      if (box) box.open = true;
+      el?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 50);
+  };
+  const app: AppState = { ...state, reload, openCase, openTab };
   const current = state.db.cases.find((c) => c.id === selected);
   const hasDemo = state.db.cases.some((c) => c.demo) || state.db.rules.some((r) => r.demo);
   const hasOwn = state.db.cases.some((c) => !c.demo);
@@ -162,6 +175,7 @@ export default function App() {
           <CaseList
             rows={rows}
             today={state.today}
+            dataDir={state.dataDir}
             selected={selected}
             onSelect={select}
             onNew={() => setCreating(true)}

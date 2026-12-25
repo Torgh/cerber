@@ -6,7 +6,7 @@ import { excuseByKey, excuseCaution, excusesIn } from "@/lib/excuses";
 import { bestSender, filingRule, lastReply, memberNeeded } from "@/lib/filing";
 import { LAWS } from "@/lib/laws";
 import { askClaude, caseSupport, DAYS_VARIANTS, firstLetter, jointCases, JOINT_VARIANTS, letterBody, replyLetter, suggestedVariants, VARIANT_LABEL, type LetterVariant } from "@/lib/letters";
-import { presend } from "@/lib/presend";
+import { emptyFields, presend } from "@/lib/presend";
 import { pointLabel } from "@/lib/status";
 import { guessTopic, guessUrgent, ownRules, pointSupport, topicBasis, topicByKey, TOPICS, type Support } from "@/lib/topics";
 import {
@@ -664,6 +664,7 @@ export function DraftItem({
   const todo = checks.filter((x) => x.level !== "ok").length;
   const body = letterBody(d.body, d.sentAt ?? todayIso());
   const url = `/api/drafts/${c.id}/${d.id}`;
+  const blank = !d.sentAt && emptyFields(d.body).length > 0;
   return (
     <>
       <details id={`draft-${d.id}`} className="draft" open={open} onToggle={(e) => onToggle((e.currentTarget as HTMLDetailsElement).open)}>
@@ -721,12 +722,25 @@ export function DraftItem({
           <a className="btn small" href={url} target="_blank" rel="noreferrer" title="Samo pismo, strona do druku">
             Drukuj
           </a>
-          <a className="btn small" href={`${url}?format=pdf`} title="Pismo i załączniki w jednym pliku; przy skardze także wcześniejsza korespondencja i zestawienie przebiegu sprawy">
-            PDF z załącznikami
-          </a>
-          <a className="btn small" href={`${url}?format=eml`} title="Gotowy e-mail z tym plikiem, do otwarcia w programie pocztowym. Cerber niczego nie wysyła.">
-            E-mail
-          </a>
+          {blank ? (
+            <>
+              <button className="btn small" disabled title="Najpierw uzupełnij puste miejsca">
+                PDF z załącznikami
+              </button>
+              <button className="btn small" disabled title="Najpierw uzupełnij puste miejsca">
+                E-mail
+              </button>
+            </>
+          ) : (
+            <>
+              <a className="btn small" href={`${url}?format=pdf`} title="Pismo i załączniki w jednym pliku; przy skardze także wcześniejsza korespondencja i zestawienie przebiegu sprawy">
+                PDF z załącznikami
+              </a>
+              <a className="btn small" href={`${url}?format=eml`} title="Gotowy e-mail z tym plikiem, do otwarcia w programie pocztowym. Cerber niczego nie wysyła.">
+                E-mail
+              </a>
+            </>
+          )}
           <a className="btn small" href={`${url}?format=docx`}>
             DOCX
           </a>
