@@ -47,6 +47,25 @@ function recipient(db: LetterDb, to: Addressee, authority?: string): string[] {
   return [{ board: "Zarząd", council: "Rada Nadzorcza", assembly: "Walne Zgromadzenie" }[to], coop, db.coop?.address ?? "[adres spółdzielni]"];
 }
 
+/** Data filled in after a letter was drafted: puts it where the draft still has a blank. The rest of the text stays as it is. */
+export function fillBlanks(db: Pick<Db, "coop" | "people">, d: Pick<Draft, "body" | "addressee" | "senderId">): { body: string; senderId?: string } {
+  const writers = db.people.filter((p) => p.role !== "other");
+  // Without a chosen sender the letter can only be from the one person who writes.
+  const sender = db.people.find((p) => p.id === d.senderId) ?? (!d.senderId && writers.length === 1 ? writers[0] : undefined);
+  const { coop } = db;
+  const values: [string, string | undefined][] = [
+    ["[imię i nazwisko]", sender?.name],
+    ["[adres i kontakt]", sender?.address],
+    ["[podpis]", sender?.name],
+    ["[miejscowość]", coop?.city],
+    ["[nazwa spółdzielni]", coop?.name],
+    ["[adres spółdzielni]", (d.addressee === "admin" ? coop?.adminAddress : undefined) ?? coop?.address],
+  ];
+  let body = d.body;
+  for (const [blank, value] of values) if (value) body = body.replaceAll(blank, () => value);
+  return { body, senderId: body === d.body ? d.senderId : sender?.id };
+}
+
 interface Parts {
   sender?: Person;
   to: Addressee;

@@ -17,7 +17,7 @@ const TARGET: Record<Exclude<SetupKey, "laws">, { tab: "rules" | "stats"; id: st
 };
 
 /** "Dokończ konfigurację": what every letter lacks until it is filled in once. Hiding it lasts until the list changes. */
-export function SetupCard({ app }: { app: AppState }) {
+export function SetupCard({ app, onStart }: { app: AppState; onStart: () => void }) {
   const items = setupItems(app.db);
   const now = items.map((x) => x.key).join(",");
   const [hidden, setHidden] = useState(() => localStorage.getItem(HIDDEN));
@@ -35,6 +35,9 @@ export function SetupCard({ app }: { app: AppState }) {
     <section className="panel setup" aria-label="Dokończ konfigurację">
       <div className="setup-head">
         <h2 className="label">Dokończ konfigurację</h2>
+        <button className="btn small" style={{ marginLeft: "auto" }} onClick={onStart}>
+          Krok po kroku
+        </button>
         <button
           className="btn link"
           onClick={() => {

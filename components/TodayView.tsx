@@ -7,6 +7,7 @@ import type { Case } from "@/lib/types";
 import type { AppState } from "./App";
 import { CaseLink } from "./CaseLink";
 import { InboxPanel } from "./InboxPanel";
+import { ReminderForm } from "./ReminderForm";
 import { SetupCard } from "./SetupCard";
 import { StepCard, useCopy } from "./StepCard";
 
@@ -20,7 +21,24 @@ function short(step: Step): Step {
 }
 
 /** The start screen: the next step of every case that needs one, and the nearest deadlines of all cases. */
-export default function TodayView({ app, rows }: { app: AppState; rows: { c: Case; s: CaseStatus }[] }) {
+export default function TodayView({
+  app,
+  rows,
+  onNew,
+  onStart,
+  onList,
+  demo,
+}: {
+  app: AppState;
+  rows: { c: Case; s: CaseStatus }[];
+  onNew: () => void;
+  onStart: () => void;
+  /** On a phone the list of cases is another screen. */
+  onList: () => void;
+  /** Loads the example data; missing when it is already there. */
+  demo?: () => void;
+}) {
+  const inbox = app.db.inbox.length;
   const { copied, copy } = useCopy();
   const todo = rows.flatMap(({ c, s }) => {
     if (!s.flags.includes("my-soon") && !s.flags.some((f) => ACTION_FLAGS.includes(f))) return [];
@@ -34,6 +52,13 @@ export default function TodayView({ app, rows }: { app: AppState; rows: { c: Cas
   const deadlines = rows.flatMap(({ c, s }) => s.open.map((d) => ({ c, d }))).sort((a, b) => a.d.left - b.d.left);
   return (
     <div className="detail-inner today-view">
+      {rows.length > 0 && (
+        <div className="back-row">
+          <button className="btn small back" onClick={onList}>
+            Wszystkie sprawy · {rows.filter((r) => r.c.stage !== "closed").length}
+          </button>
+        </div>
+      )}
       <header>
         <div className="muted">{formatDate(app.today)}</div>
         <h1>Na dziś</h1>
@@ -41,11 +66,28 @@ export default function TodayView({ app, rows }: { app: AppState; rows: { c: Cas
           <a className="btn small" style={{ float: "right" }} href="/api/calendar" title="Otwarte terminy z przypomnieniami, do kalendarza w telefonie lub Outlooku">
             Terminy do kalendarza
           </a>
-          {todo.length ? `${todo.length} ${plural(todo.length, "sprawa wymaga", "sprawy wymagają", "spraw wymaga")} działania.` : "Nic nie wymaga teraz działania."}
+          {todo.length > 0 && `${todo.length} ${plural(todo.length, "sprawa wymaga", "sprawy wymagają", "spraw wymaga")} działania. `}
+          {inbox > 0 && `W skrzynce: ${inbox} do przypisania.`}
+          {!todo.length && !inbox && (rows.length ? "Nic nie wymaga teraz działania." : "Nie ma jeszcze żadnych spraw.")}
         </p>
+        {!rows.length && (
+          <div className="toolbar">
+            <button className="btn primary" onClick={onStart}>
+              Zacznij: dane do pism
+            </button>
+            <button className="btn" onClick={onNew}>
+              Nowa sprawa
+            </button>
+            {demo && (
+              <button className="btn" onClick={demo}>
+                Wczytaj dane demo
+              </button>
+            )}
+          </div>
+        )}
       </header>
       <InboxPanel app={app} />
-      <SetupCard app={app} />
+      <SetupCard app={app} onStart={onStart} />
       {todo.length > 0 && (
         <div className="today-steps">
           {todo.map(({ c, step }) => (
@@ -85,6 +127,7 @@ export default function TodayView({ app, rows }: { app: AppState; rows: { c: Cas
             Brak otwartych terminów.
           </p>
         )}
+        <ReminderForm />
       </section>
     </div>
   );

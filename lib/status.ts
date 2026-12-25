@@ -8,6 +8,9 @@ export const SOON_DAYS = 7;
 /** A case that got its answer and has had no event and no deadline for this long has stalled. */
 export const STALL_DAYS = 14;
 
+/** A case written down and not sent anywhere for this long has been forgotten. */
+export const FORGOTTEN_DAYS = 7;
+
 /** A reply that settles less than this share of my points is incomplete (yes = 1, partly = ½). */
 export const COMPLETE_SHARE = 0.5;
 
@@ -187,6 +190,14 @@ export function caseStatus(c: Case, today: string): CaseStatus {
     if (unansweredReply(c)) flags.push("incomplete");
     else if (!open.length && last && daysBetween(last.date, today) >= STALL_DAYS) {
       idleDays = daysBetween(last.date, today);
+      flags.push("stalled");
+    }
+  }
+  // Written down, and nothing was sent or prepared: nobody but me will move it.
+  if (c.stage === "draft" && !unsent.length && !open.length) {
+    const idle = daysBetween([c.createdAt.slice(0, 10), ...c.events.map((e) => e.date)].sort().at(-1)!, today);
+    if (idle >= FORGOTTEN_DAYS) {
+      idleDays = idle;
       flags.push("stalled");
     }
   }
