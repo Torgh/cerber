@@ -1,5 +1,5 @@
 "use client";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { daysBetween, formatDate, plDays } from "@/lib/dates";
 import { missingData } from "@/lib/complete";
 import { ladder } from "@/lib/escalation";
@@ -190,13 +190,30 @@ function AnalysisBox({ e }: { e: CaseEvent }) {
   );
 }
 
-export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; onBack: () => void }) {
+/** The form a step opens; undefined for a step that opens none. */
+function stepDialog(a: StepAction | undefined, c: Case): Dialog | undefined {
+  if (a?.type === "event") return { kind: "event", initialKind: a.kind, draft: c.drafts.find((d) => d.id === a.draftId) };
+  if (a?.type === "deadline") return { kind: "deadline", deadline: c.deadlines.find((d) => d.id === a.deadlineId) };
+  if (a?.type === "compose") return { kind: "compose", variant: a.variant };
+  if (a?.type === "edit-case") return { kind: "case" };
+  return undefined;
+}
+
+const scrollToDraft = (id: string) => setTimeout(() => document.getElementById(`draft-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+
+/** `start` is a step begun on another screen; it opens with the case. */
+export default function CaseView({ app, c, start, onStarted, onBack }: { app: AppState; c: Case; start?: StepAction; onStarted: () => void; onBack: () => void }) {
   const { db, today, reload } = app;
-  const [dialog, setDialog] = useState<Dialog>(null);
+  const [dialog, setDialog] = useState<Dialog>(() => stepDialog(start, c) ?? null);
   const { copied, copy } = useCopy();
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const [dragging, setDragging] = useState(false);
-  const [openDraft, setOpenDraft] = useState<string | null>(null);
+  const [openDraft, setOpenDraft] = useState<string | null>(start?.type === "open-draft" ? start.draftId : null);
+  useEffect(() => {
+    if (!start) return;
+    if (start.type === "open-draft") scrollToDraft(start.draftId);
+    onStarted(); // once: coming back to the case later must not open the form again
+  }, [start, onStarted]);
   const st: CaseStatus = caseStatus(c, today);
   const cd = countdownOf(c, st, today);
   const rule = db.deadlineRules.find((r) => r.category === c.category);
@@ -206,19 +223,16 @@ export default function CaseView({ app, c, onBack }: { app: AppState; c: Case; o
   };
   const showDraft = (id: string) => {
     setOpenDraft(id);
-    setTimeout(() => document.getElementById(`draft-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+    scrollToDraft(id);
   };
 
   const step = nextStep(c, st, rule);
   const runStep = (a: StepAction) => {
     if (a.type === "ask") void copy(a.command);
     else if (a.type === "open-draft") showDraft(a.draftId);
-    else if (a.type === "event") setDialog({ kind: "event", initialKind: a.kind, draft: c.drafts.find((d) => d.id === a.draftId) });
-    else if (a.type === "deadline") setDialog({ kind: "deadline", deadline: c.deadlines.find((d) => d.id === a.deadlineId) });
     else if (a.type === "done") void action("updateDeadline", { caseId: c.id, deadlineId: a.deadlineId, patch: { doneAt: today } }).then(reload);
-    else if (a.type === "compose") setDialog({ kind: "compose", variant: a.variant });
     else if (a.type === "accept") void action("updateEvent", { caseId: c.id, eventId: a.eventId, patch: { accepted: true } }).then(reload);
-    else setDialog({ kind: "case" });
+    else setDialog(stepDialog(a, c) ?? null);
   };
 
   const newest = new Set(c.events.slice(-OPEN_EVENTS).map((e) => e.id));

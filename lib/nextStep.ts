@@ -17,6 +17,9 @@ export type StepAction = { label: string } & (
   | { type: "open-case" }
 );
 
+/** Steps that change nothing by themselves: they open a draft or a form, so they can be started from another screen. */
+export const opensForm = (a: StepAction) => ["open-draft", "compose", "event", "deadline", "edit-case"].includes(a.type);
+
 export interface Step {
   tone: "late" | "normal";
   kicker: string;

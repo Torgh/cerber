@@ -8,7 +8,7 @@
 
 ## Funkcje
 
-- **Na dziś.** Ekran startowy zbiera następny krok z każdej sprawy, która czegoś wymaga, i najbliższe terminy ze wszystkich spraw.
+- **Na dziś.** Ekran startowy zbiera następny krok z każdej sprawy, która czegoś wymaga, i najbliższe terminy ze wszystkich spraw. Projekt pisma lub właściwy formularz otwiera się stąd jednym kliknięciem.
 - **Dokończ konfigurację.** Dopóki brakuje danych spółdzielni, adresu nadawcy, ustaw albo terminów odwołań, *Na dziś* pokazuje, co uzupełnić, z przyciskiem do właściwego miejsca.
 - **Lista według pilności.** Sprawy są podzielone na *Wymaga działania* (po terminie, odpowiedź do analizy, brak terminu), *W toku* i *Zamknięte*. Każdy wiersz pokazuje jedną dużą liczbę: **+26** dni po terminie na czerwono, **5** dni do terminu na bursztynowo, **?** gdy brakuje terminu, **skan** gdy odpowiedź czeka na analizę – oraz pasek, ile terminu już minęło.
 - **Etapy sprawy.** Szkic → czeka na odpowiedź → odpowiedź → eskalacja (ponaglenie, odwołanie do Rady Nadzorczej…) → zamknięta, z wynikiem: załatwiona, częściowo, odmowa, wycofana. Pismo do spółdzielni samo przestawia sprawę na „czeka”, jej odpowiedź – na „odpowiedź”, odwołanie – na „eskalację”.

@@ -407,7 +407,7 @@ export function Compose({ db, c, today, initial, reload, onClose, onSaved }: { d
     also: others,
   });
   const body = own ?? letter.body;
-  const usesPoints = !["reminder", "outside", "inquiry"].includes(variant) && points.length > 0;
+  const usesPoints = !["reminder", "outside"].includes(variant) && points.length > 0;
   const answersBack = ["missing", "board", "council", "assembly"].includes(variant);
   const command = askClaude(c, variant);
   const member = memberNeeded(db, c);

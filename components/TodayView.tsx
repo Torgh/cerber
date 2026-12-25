@@ -1,6 +1,6 @@
 "use client";
 import { formatDate, plDays, plural } from "@/lib/dates";
-import { nextStep, type Step, type StepAction } from "@/lib/nextStep";
+import { nextStep, opensForm, type Step, type StepAction } from "@/lib/nextStep";
 import { ACTION_FLAGS, type CaseStatus } from "@/lib/status";
 import type { Case } from "@/lib/types";
 import type { AppState } from "./App";
@@ -12,9 +12,9 @@ const MAX_DEADLINES = 8;
 
 const OPEN_CASE: StepAction = { type: "open-case", label: "Przejdź do sprawy" };
 
-/** Here only a command for Claude can be used directly; everything else happens in the case. */
+/** From here a step can copy a command or open its draft or form. What saves at once waits until the case is seen. */
 function short(step: Step): Step {
-  return step.primary.type === "ask" ? { ...step, secondary: OPEN_CASE } : { ...step, primary: OPEN_CASE, secondary: undefined };
+  return step.primary.type === "ask" || opensForm(step.primary) ? { ...step, secondary: OPEN_CASE } : { ...step, primary: OPEN_CASE, secondary: undefined };
 }
 
 /** The start screen: the next step of every case that needs one, and the nearest deadlines of all cases. */
@@ -50,7 +50,7 @@ export default function TodayView({ app, rows }: { app: AppState; rows: { c: Cas
               <CaseLink app={app} id={c.id} className="today-case">
                 #{c.id} {c.title}
               </CaseLink>
-              <StepCard step={step} copied={copied} onRun={(a) => (a.type === "ask" ? void copy(a.command) : app.openCase(c.id))} />
+              <StepCard step={step} copied={copied} onRun={(a) => (a.type === "ask" ? void copy(a.command) : app.openCase(c.id, a.type === "open-case" ? undefined : a))} />
             </article>
           ))}
         </div>
