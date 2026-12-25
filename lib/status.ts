@@ -16,6 +16,7 @@ export type Flag =
   | "my-overdue"
   | "no-deadline"
   | "to-analyze"
+  | "late-reply"
   | "draft-unsent"
   | "incomplete"
   | "stalled"
@@ -27,6 +28,7 @@ export const FLAG_LABEL: Record<Flag, string> = {
   "my-overdue": "mój termin minął",
   "no-deadline": "bez terminu – ustaw",
   "to-analyze": "odpowiedź do analizy",
+  "late-reply": "odpowiedź po zamknięciu",
   "draft-unsent": "projekt pisma do wysłania",
   incomplete: "niepełna odpowiedź",
   stalled: "brak następnego kroku",
@@ -35,7 +37,7 @@ export const FLAG_LABEL: Record<Flag, string> = {
 };
 
 /** Flags that put a case under "Wymaga działania". */
-export const ACTION_FLAGS: Flag[] = ["overdue", "my-overdue", "to-analyze", "no-deadline", "draft-unsent", "incomplete", "stalled"];
+export const ACTION_FLAGS: Flag[] = ["overdue", "my-overdue", "to-analyze", "late-reply", "no-deadline", "draft-unsent", "incomplete", "stalled"];
 
 /** "załatwiony", "odmowa", "pominięty w piśmie"; only "niezałatwiony" when the analysis does not say why. */
 export function pointLabel(p: AnalysisPoint): string {
@@ -165,6 +167,7 @@ export function caseStatus(c: Case, today: string): CaseStatus {
         .filter((s) => s.state === "late" || s.state === "soon" || s.state === "open")
         .sort((a, b) => a.left - b.left);
   const flags: Flag[] = [];
+  if (closed && c.events.some((e) => e.id === c.lateReply)) flags.push("late-reply");
   if (open.some((s) => s.state === "late" && s.deadline.party === "coop" && !s.chased)) flags.push("overdue");
   if (open.some((s) => s.state === "late" && s.deadline.party === "me")) flags.push("my-overdue");
   if (
@@ -194,8 +197,8 @@ export function caseStatus(c: Case, today: string): CaseStatus {
 
 /** Order of the case list: what needs action first, closed cases last. */
 export function caseRank(c: Case, s: CaseStatus): number {
-  if (c.stage === "closed") return 9;
   const f = s.flags;
+  if (c.stage === "closed") return f.includes("late-reply") ? 1 : 9;
   if (c.urgent) return f.some((x) => ACTION_FLAGS.includes(x)) ? -1 : 0;
   if (f.includes("overdue") || f.includes("my-overdue")) return 0;
   if (f.includes("to-analyze") || f.includes("no-deadline")) return 1;

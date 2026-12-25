@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { checkCitations, CITATION_LABEL } from "@/lib/citations";
 import { formatDate, plural, today as todayIso } from "@/lib/dates";
 import { excuseByKey, excuseCaution, excusesIn } from "@/lib/excuses";
@@ -8,8 +8,9 @@ import { LAWS } from "@/lib/laws";
 import { askClaude, caseSupport, ccFor, DAYS_VARIANTS, firstLetter, jointCases, JOINT_VARIANTS, letterBody, replyLetter, suggestedVariants, VARIANT_LABEL, withCc, withGroup, type LetterVariant } from "@/lib/letters";
 import { ccEmails, draftVersion, emailOf, packagePlan, validEmail } from "@/lib/package";
 import { emptyFields, presend } from "@/lib/presend";
+import { scopedDb } from "@/lib/scope";
 import { pointLabel } from "@/lib/status";
-import { guessTopic, guessUrgent, ownRules, pointSupport, topicBasis, topicByKey, TOPICS, type Support } from "@/lib/topics";
+import { demandsFor, guessTopic, guessUrgent, ownRules, pointSupport, topicBasis, topicByKey, TOPICS, type Support } from "@/lib/topics";
 import {
   ADDRESSEE_LABEL,
   ADDRESSEES,
@@ -31,7 +32,7 @@ import {
 } from "@/lib/types";
 import { action, downloadLaw, fileUrl, sendLetter, upload } from "./api";
 import { Checks } from "./Checks";
-import { Modal, useSubmit } from "./forms";
+import { CancelButton, Modal, useSubmit } from "./forms";
 import * as I from "./icons";
 import { useCopy } from "./StepCard";
 
@@ -168,7 +169,8 @@ interface RulePick extends Support {
 }
 
 /** New case: describe the problem, check what to ask for and why, get the letter. */
-export function NewCase({ db, incoming, reload, onClose, onSaved }: { db: Db; incoming?: InboxItem; reload: () => Promise<void>; onClose: () => void; onSaved: (id: number) => void }) {
+export function NewCase({ db: all, incoming, reload, onClose, onSaved }: { db: Db; incoming?: InboxItem; reload: () => Promise<void>; onClose: () => void; onSaved: (id: number) => void }) {
+  const db = useMemo(() => scopedDb(all), [all]);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [title, setTitle] = useState(incoming?.subject ?? incoming?.note?.split("\n")[0].slice(0, 80) ?? "");
   const [facts, setFacts] = useState(incoming?.note ?? (incoming?.kind === "mail" ? (incoming.text?.slice(0, 1500) ?? "") : ""));
@@ -185,6 +187,8 @@ export function NewCase({ db, incoming, reload, onClose, onSaved }: { db: Db; in
   const [demands, setDemands] = useState("");
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const [letter, setLetter] = useState({ title: "", body: "" });
+  /** The letter as Cerber wrote it, to tell the user's own changes from it. */
+  const composed = useRef({ title: "", body: "" });
   const [downloading, setDownloading] = useState(false);
   const { busy, error, run } = useSubmit();
 
@@ -204,7 +208,8 @@ export function NewCase({ db, incoming, reload, onClose, onSaved }: { db: Db; in
 
   const base = { title: title.trim(), category: cat, description: facts, urgent: isUrgent, topic: topic.key };
   const toStep2 = () => {
-    if (!demands || TOPICS.some((t) => t.demands.join("\n") === demands)) setDemands(topic.demands.join("\n"));
+    const untouched = (t: (typeof TOPICS)[number]) => [t.demands, ...(t.narrow ?? []).map((x) => x.demands)].some((d) => d.join("\n") === demands);
+    if (!demands || TOPICS.some(untouched)) setDemands(demandsFor(topic, title, facts).join("\n"));
     setStep(2);
   };
   const toStep3 = () => {
@@ -220,7 +225,15 @@ export function NewCase({ db, incoming, reload, onClose, onSaved }: { db: Db; in
       support: options.filter(isPicked),
       attachments: [...(incoming?.files ?? []), ...files].map((f) => f.name),
     });
-    setLetter({ title: l.title, body: withGroup(l.body, group !== null, l.cc) });
+    const fresh = { title: l.title, body: withGroup(l.body, group !== null, l.cc) };
+    const before = composed.current;
+    const edited = letter.title !== before.title || letter.body !== before.body;
+    const same = fresh.title === before.title && fresh.body === before.body;
+    // Going back and forth must not throw away what the user wrote into the letter.
+    if (!edited || (!same && confirm("Dane pisma się zmieniły, a jego treść poprawiono ręcznie. Ułożyć pismo od nowa? Ręczne poprawki przepadną. „Anuluj” zostawia Twoją treść."))) {
+      composed.current = fresh;
+      setLetter(fresh);
+    }
     setStep(3);
   };
   const saveCase = () =>
@@ -391,9 +404,7 @@ export function NewCase({ db, incoming, reload, onClose, onSaved }: { db: Db; in
             Wstecz
           </button>
         )}
-        <button className="btn" onClick={onClose}>
-          Anuluj
-        </button>
+        <CancelButton />
         {step === 1 && (
           <button className="btn primary" disabled={!title.trim()} onClick={toStep2}>
             Dalej: żądania i przepisy
@@ -418,7 +429,8 @@ export function NewCase({ db, incoming, reload, onClose, onSaved }: { db: Db; in
 const PLAIN: LetterVariant[] = ["inquiry", "form", "outside"];
 
 /** A letter in an open case, put together from its timeline and the analysis of the last reply. */
-export function Compose({ db, c, today, initial, reload, onClose, onSaved }: { db: Db; c: Case; today: string; initial?: LetterVariant; reload: () => Promise<void>; onClose: () => void; onSaved: (draftId: string) => void }) {
+export function Compose({ db: all, c, today, initial, reload, onClose, onSaved }: { db: Db; c: Case; today: string; initial?: LetterVariant; reload: () => Promise<void>; onClose: () => void; onSaved: (draftId: string) => void }) {
+  const db = useMemo(() => scopedDb(all, c), [all, c]);
   const suggested = suggestedVariants(c, today);
   const [variant, setVariant] = useState<LetterVariant>(initial ?? suggested[0] ?? "reminder");
   const reply = lastReply(c);
@@ -619,9 +631,7 @@ export function Compose({ db, c, today, initial, reload, onClose, onSaved }: { d
         <button className="btn spacer" onClick={() => copy(command)} title={command}>
           <I.Spark size={14} /> {copied === command ? "Skopiowano polecenie" : "Niech napisze Claude"}
         </button>
-        <button className="btn" onClick={onClose}>
-          Anuluj
-        </button>
+        <CancelButton />
         <button className="btn primary" disabled={busy || !body.trim() || (variant === "outside" && !authority.trim())} onClick={save}>
           Zapisz projekt
         </button>
@@ -698,9 +708,7 @@ function DraftEditor({ db, c, d, today, onClose, onSaved }: { db: Db; c: Case; d
       <Citations body={body} rules={db.rules} />
       {error && <div className="error">{error}</div>}
       <div className="actions">
-        <button className="btn" onClick={onClose}>
-          Anuluj
-        </button>
+        <CancelButton />
         <button
           className="btn primary"
           disabled={busy || !body.trim() || (addressee === "external" && !authority.trim())}
@@ -759,9 +767,7 @@ function SendForm({ db, c, d, today, from, onClose, onSent }: { db: Db; c: Case;
       </label>
       {error && <div className="error">{error}</div>}
       <div className="actions">
-        <button className="btn" onClick={onClose}>
-          Anuluj
-        </button>
+        <CancelButton />
         <button
           className="btn primary"
           disabled={busy || !sure || !validEmail(to)}
@@ -806,6 +812,7 @@ export function DraftItem({
 }) {
   const [editing, setEditing] = useState(false);
   const [sending, setSending] = useState(false);
+  const [reading, setReading] = useState(false);
   const { busy, error, run } = useSubmit();
   const checks = d.sentAt || !open ? [] : presend(db, c, d, today);
   const todo = checks.filter((x) => x.level !== "ok").length;
@@ -871,38 +878,8 @@ export function DraftItem({
               </button>
             </>
           )}
-          <a className="btn small" href={url} target="_blank" rel="noreferrer" title="Samo pismo, strona do druku">
-            Drukuj
-          </a>
-          {d.group && (
-            <a className="btn small" href={`${url}?format=signatures`} target="_blank" rel="noreferrer" title="Arkusz do druku, na podpisy sąsiadów">
-              Lista podpisów
-            </a>
-          )}
-          {blank ? (
-            <>
-              <button className="btn small" disabled title="Najpierw uzupełnij puste miejsca">
-                PDF z załącznikami
-              </button>
-              <button className="btn small" disabled title="Najpierw uzupełnij puste miejsca">
-                E-mail
-              </button>
-            </>
-          ) : (
-            <>
-              <a className="btn small" href={`${url}?format=pdf`} title="Pismo i załączniki w jednym pliku; przy skardze także wcześniejsza korespondencja i zestawienie przebiegu sprawy">
-                PDF z załącznikami
-              </a>
-              <a className="btn small" href={`${url}?format=eml`} title="Gotowy e-mail z tym plikiem, do otwarcia w programie pocztowym">
-                E-mail
-              </a>
-            </>
-          )}
-          <a className="btn small" href={`${url}?format=docx`}>
-            DOCX
-          </a>
-          <button className="btn small" onClick={() => copy(body)}>
-            <I.Copy size={14} /> {copied === body ? "Skopiowano" : "Kopiuj"}
+          <button className="btn small" onClick={() => setReading(true)}>
+            Czytaj
           </button>
           {!d.sentAt && (
             <label className="btn small file-pick">
@@ -923,20 +900,68 @@ export function DraftItem({
               />
             </label>
           )}
-          <button
-            className="btn small danger"
-            onClick={() =>
-              confirm("Usunąć projekt?") &&
-              run(async () => {
-                await action("deleteDraft", { caseId: c.id, draftId: d.id });
-                await reload();
-              })
-            }
-          >
-            Usuń
-          </button>
         </div>
+        <details className="more">
+          <summary>Druk, PDF i inne</summary>
+          <div className="toolbar" style={{ margin: "6px 0 10px" }}>
+            <a className="btn small" href={url} target="_blank" rel="noreferrer" title="Samo pismo, strona do druku">
+              Drukuj
+            </a>
+            {d.group && (
+              <a className="btn small" href={`${url}?format=signatures`} target="_blank" rel="noreferrer" title="Arkusz do druku, na podpisy sąsiadów">
+                Lista podpisów
+              </a>
+            )}
+            {blank ? (
+              <>
+                <button className="btn small" disabled title="Najpierw uzupełnij puste miejsca">
+                  PDF z załącznikami
+                </button>
+                <button className="btn small" disabled title="Najpierw uzupełnij puste miejsca">
+                  E-mail
+                </button>
+              </>
+            ) : (
+              <>
+                <a className="btn small" href={`${url}?format=pdf`} title="Pismo i załączniki w jednym pliku; przy skardze także wcześniejsza korespondencja i zestawienie przebiegu sprawy">
+                  PDF z załącznikami
+                </a>
+                <a className="btn small" href={`${url}?format=eml`} title="Gotowy e-mail z tym plikiem, do otwarcia w programie pocztowym">
+                  E-mail
+                </a>
+              </>
+            )}
+            <a className="btn small" href={`${url}?format=docx`}>
+              DOCX
+            </a>
+            <button className="btn small" onClick={() => copy(body)}>
+              <I.Copy size={14} /> {copied === body ? "Skopiowano" : "Kopiuj"}
+            </button>
+            <button
+              className="btn small danger"
+              onClick={() =>
+                confirm("Usunąć projekt?") &&
+                run(async () => {
+                  await action("deleteDraft", { caseId: c.id, draftId: d.id });
+                  await reload();
+                })
+              }
+            >
+              Usuń
+            </button>
+          </div>
+        </details>
       </details>
+      {reading && (
+        <Modal title={d.title} onClose={() => setReading(false)} wide>
+          <pre className="reader">{body}</pre>
+          <div className="actions">
+            <button className="btn" onClick={() => setReading(false)}>
+              Zamknij
+            </button>
+          </div>
+        </Modal>
+      )}
       {sending && mailFrom && (
         <SendForm
           db={db}

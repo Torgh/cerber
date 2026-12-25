@@ -141,7 +141,7 @@ describe("MCP server", () => {
 
     const moved = await call("set_deadline", { case_id: 3, deadline_id: ankieta, due: "2027-03-31", moved_on: "2027-01-10", earlier: [{ due: "2022-08-31", moved_on: "2022-10-14" }] });
     expect(moved.text).toContain("31 sie 2022 → 31 gru 2026 → 31 mar 2027");
-    const reply2 = await call("add_event", { case_id: 3, date: "2027-04-02", kind: "response" });
+    const reply2 = await call("add_event", { case_id: 3, date: "2026-12-20", kind: "response" });
     const reply2Id = /zdarzenie (\S+) /.exec(reply2.text)![1];
     expect((await call("save_analysis", { case_id: 3, event_id: reply2Id, summary: "Znowu.", commitments: [{ label: "Ankieta", due: "2027-06-30", replaces: ankieta }] })).text).toContain(
       "Przesunięte obietnice: Ankieta",

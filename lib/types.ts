@@ -315,6 +315,8 @@ export interface Case {
   events: CaseEvent[];
   deadlines: Deadline[];
   drafts: Draft[];
+  /** A reply that came after the case was closed (event id), until the user decides whether to reopen it. */
+  lateReply?: string;
   /** Cases about the same thing, both ways. */
   related?: number[];
   /** Example data (Demo button); removed together by "Usuń demo". */

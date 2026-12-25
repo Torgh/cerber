@@ -10,6 +10,9 @@ import type { Case, Db, FileRef } from "./types";
 
 export const DEMO_COOP = "Spółdzielnia Mieszkaniowa „Przykładowa” (DEMO)";
 
+/** The sections the demo's rules point to; no real document is called that. */
+const SOURCES = { defect: "Regulamin usuwania usterek § 4 (DEMO)", complaint: "Statut § 14 ust. 2 (DEMO)", appeal: "Statut § 14 ust. 3 (DEMO)", council: "Statut § 15 (DEMO)" };
+
 const RULES_DEFECTS = `Regulamin zgłaszania i usuwania usterek w lokalach i częściach wspólnych
 § 1. Regulamin określa tryb zgłaszania usterek przez członków i lokatorów Spółdzielni.
 § 2. Usterki zgłasza się pisemnie w biurze Spółdzielni, listem poleconym lub pocztą elektroniczną na adres biura.
@@ -81,14 +84,14 @@ export function addDemo(db: Db, today: string, scan?: FileRef): Case[] {
     ops.addRules(db, { title, kind, text, validFrom: "2024-01-01" }).demo = true;
   }
   for (const [category, days, source] of [
-    ["defect", 14, "Regulamin usuwania usterek § 4 (DEMO)"],
-    ["complaint", 30, "Statut § 14 ust. 2 (DEMO)"],
+    ["defect", 14, SOURCES.defect],
+    ["complaint", 30, SOURCES.complaint],
   ] as const) {
     if (!db.deadlineRules.some((r) => r.category === category)) db.deadlineRules.push({ category, days, source, demo: true });
   }
   for (const r of [
-    { organ: "board", appeal: { days: 30, source: "Statut § 14 ust. 3 (DEMO)" } },
-    { organ: "council", reply: { days: 30, source: "Statut § 15 (DEMO)" } },
+    { organ: "board", appeal: { days: 30, source: SOURCES.appeal } },
+    { organ: "council", reply: { days: 30, source: SOURCES.council } },
   ] as const) {
     if (!db.organRules.some((x) => x.organ === r.organ)) db.organRules.push({ ...r, demo: true });
   }
@@ -242,8 +245,30 @@ Z poważaniem
   return cases;
 }
 
+const leaked = (c: Case) => (c.demo ? [] : c.deadlines.filter((d) => d.basis === "rules" && Object.values(SOURCES).includes(d.source ?? "")));
+
+export const hasLeaks = (db: Db): boolean => db.cases.some((c) => leaked(c).length > 0);
+
+/**
+ * Earlier versions gave the user's own cases deadlines from the demo's rules. No real document sets them, so they go,
+ * with the letters Cerber prepared because of them; the case then asks for a real deadline.
+ */
+export function dropLeaks(db: Db): number {
+  let n = 0;
+  for (const c of db.cases) {
+    const gone = new Set(leaked(c).map((d) => d.id));
+    if (!gone.size) continue;
+    c.deadlines = c.deadlines.filter((d) => !gone.has(d.id));
+    c.drafts = c.drafts.filter((d) => !(d.auto && gone.has(d.auto) && !d.sentAt && !d.editedAt && !d.files?.length));
+    n += gone.size;
+  }
+  if (n) db.updatedAt = new Date().toISOString();
+  return n;
+}
+
 /** Removes everything marked demo. Returns the files to delete from disk. */
 export function removeDemo(db: Db): FileRef[] {
+  dropLeaks(db);
   const files: FileRef[] = [];
   for (const c of db.cases.filter((x) => x.demo)) files.push(...c.events.flatMap((e) => e.files), ...c.drafts.flatMap((d) => d.files ?? []));
   for (const r of db.rules.filter((x) => x.demo)) if (r.file) files.push(r.file);

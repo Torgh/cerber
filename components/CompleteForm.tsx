@@ -5,7 +5,7 @@ import { formatDate } from "@/lib/dates";
 import { TOPICS } from "@/lib/topics";
 import { ADDRESSEE_LABEL, DECISION_LABEL, GAP_LABEL, SIGNER_LABEL, type Addressee, type Case, type Decision, type Gap, type Signer } from "@/lib/types";
 import { action } from "./api";
-import { Modal, useSubmit } from "./forms";
+import { CancelButton, Modal, useSubmit } from "./forms";
 
 function Pick<T extends string>({ label, hint, value, options, onChange }: { label: string; hint?: string; value: T | ""; options: [T, string][]; onChange: (v: T | "") => void }) {
   return (
@@ -85,9 +85,7 @@ export function CompleteForm({ c, onClose, onSaved }: { c: Case; onClose: () => 
       )}
       {error && <div className="error">{error}</div>}
       <div className="actions">
-        <button className="btn" onClick={onClose}>
-          Anuluj
-        </button>
+        <CancelButton />
         <button className="btn primary" disabled={busy} onClick={save}>
           Zatwierdź
         </button>

@@ -1,6 +1,7 @@
 "use client";
 import { formatDate, plDays, plural } from "@/lib/dates";
 import { nextStep, opensForm, type Step, type StepAction } from "@/lib/nextStep";
+import { scopedDb } from "@/lib/scope";
 import { ACTION_FLAGS, type CaseStatus } from "@/lib/status";
 import type { Case } from "@/lib/types";
 import type { AppState } from "./App";
@@ -26,7 +27,7 @@ export default function TodayView({ app, rows }: { app: AppState; rows: { c: Cas
     const step = nextStep(
       c,
       s,
-      app.db.deadlineRules.find((r) => r.category === c.category),
+      scopedDb(app.db, c).deadlineRules.find((r) => r.category === c.category),
     );
     return step ? [{ c, step: short(step) }] : [];
   });

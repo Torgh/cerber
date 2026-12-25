@@ -27,10 +27,14 @@ export interface Topic {
   category: Category;
   addressee: Addressee;
   urgent?: boolean;
+  /** Words of a plain nuisance in an urgent topic ("brak światła"): alone they are no danger. */
+  mild?: string[];
   /** Starts of words, without Polish letters; `strong` ones decide what the problem is about. */
   strong: string[];
   words: string[];
   demands: string[];
+  /** Demands for one side of the topic only, when the words name that side and not the other. */
+  narrow?: { words: string[]; demands: string[] }[];
   basis: Provision[];
   /** Words to look for in the cooperative's own rules. */
   search: string;
@@ -57,6 +61,7 @@ export const TOPICS: Topic[] = [
     category: "defect",
     addressee: "board",
     urgent: true,
+    mild: ["swiatl", "zarow", "oswietl", "lamp"],
     strong: ["przepal", "zwegl", "iskrz", "zwarci", "porazen", "oswietl", "lamp"],
     words: ["elektr", "przewod", "gniazd", "opraw", "swiatl"],
     demands: [
@@ -256,6 +261,10 @@ export const TOPICS: Topic[] = [
     strong: ["ogrzew", "grzejnik", "kaloryf", "ciepl", "zimn", "stopni "],
     words: ["temperatur", "wezel"],
     demands: ["przywrócenie ogrzewania lub ciepłej wody i podanie terminu naprawy", "pomiar temperatury w lokalu lub wody w kranie z moim udziałem i przekazanie mi wyniku", "wyjaśnienie przyczyny i obniżenie opłat za czas przerwy, jeśli wynika to z regulaminu"],
+    narrow: [
+      { words: ["ogrzew", "grzejnik", "kaloryf", "temperatur", "stopni "], demands: ["przywrócenie ogrzewania i podanie terminu naprawy", "pomiar temperatury w lokalu z moim udziałem i przekazanie mi wyniku", "wyjaśnienie przyczyny i obniżenie opłat za czas przerwy, jeśli wynika to z regulaminu"] },
+      { words: ["wod", "kran", "kranu", "prysznic"], demands: ["przywrócenie ciepłej wody i podanie terminu naprawy", "pomiar temperatury wody w kranie z moim udziałem i przekazanie mi wyniku", "wyjaśnienie przyczyny i obniżenie opłat za czas przerwy, jeśli wynika to z regulaminu"] },
+    ],
     basis: [SAFE, CONDITION],
     search: "ogrzewanie ciepła woda temperatura przerwa bonifikata",
   },
@@ -341,12 +350,31 @@ export function guessTopic(title: string, description = ""): Topic {
   return best;
 }
 
-const DANGER = ["iskrz", "zwarci", "porazen", "przepal", "zwegl", "czad", "zerwan", "urwan", "zwisa", "odpada", "grozi", "zagraz", "niebezpiecz", "zawal", "pozar"];
+/** What to ask for: only for the side of the topic the words name, or everything when they name both or neither. */
+export function demandsFor(topic: Topic, title: string, description = ""): string[] {
+  const t = flat(`${title} ${description}`);
+  const named = (topic.narrow ?? []).filter((x) => x.words.some((w) => has(t, w)));
+  return named.length === 1 ? named[0].demands : topic.demands;
+}
+
+const DANGER = ["iskrz", "zwarci", "porazen", "przepal", "zwegl", "czad", "zerwan", "urwan", "zwisa", "odpad", "spada ", "spadaj", "spadl", "spadn", "osuw", "runa", "runi", "grozi", "zagraz", "niebezpiecz", "zawal", "pozar", "dym ", "dymi ", "ulatnia"];
+/** Waste is also "odpady": there the word is no danger. */
+const NOT_FALLING = ["vehicle", "waste"];
+const BROKEN_GLASS = /\b(?:rozbi|stlucz|wybi[tjl]|potlucz)\w* (?:\w+ ){0,3}(?:szyb(?:a|e|y|ie|ami|ach) |szkl|okn)|\b(?:szyb(?:a|e|y|ie|ami|ach) |szkl\w* |okn\w* )(?:\w+ ){0,3}(?:rozbi|stlucz|wybi[tjl]|potlucz)|odlamk\w* szkl/;
+/** Degrees in a flat that are a danger to health, not only a nuisance. */
+const COLD = 16;
+
+function tooCold(topic: Topic, text: string): boolean {
+  if (topic.key !== "heating") return false;
+  const degrees = [...fold(text).matchAll(/(-?\d{1,2})(?:[.,]\d+)?\s*(?:°|stopni|st\.|c\b)/g)].map((m) => Number(m[1]));
+  return degrees.some((n) => n <= COLD) && !/\bwod\w*/.test(fold(text));
+}
 
 /** A danger to people or property: by the topic, or by the words. */
 export function guessUrgent(topic: Topic, title: string, description = ""): boolean {
   const t = flat(`${title} ${description}`);
-  return !!topic.urgent || DANGER.some((w) => has(t, w));
+  if (DANGER.some((w) => has(t, w) && !(w === "odpad" && NOT_FALLING.includes(topic.key))) || BROKEN_GLASS.test(t) || tooCold(topic, `${title} ${description}`)) return true;
+  return !!topic.urgent && !(topic.mild?.some((w) => has(t, w)) ?? false);
 }
 
 export interface Support {

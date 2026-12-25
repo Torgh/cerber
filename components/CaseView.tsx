@@ -8,6 +8,7 @@ import { excuseByKey } from "@/lib/excuses";
 import { eventDates, personText } from "@/lib/format";
 import type { LetterVariant } from "@/lib/letters";
 import { nextStep, type StepAction } from "@/lib/nextStep";
+import { scopedDb } from "@/lib/scope";
 import { caseStatus, deadlineState, formalIssues, isIncomplete, pointLabel, promiseMoves, unproven, type CaseStatus, type DeadlineState } from "@/lib/status";
 import {
   ADDRESSEE_LABEL,
@@ -23,6 +24,7 @@ import {
   type CaseEvent,
   type Deadline,
   type Draft,
+  type FileRef,
   type InboxItem,
   type EventKind,
 } from "@/lib/types";
@@ -31,7 +33,7 @@ import type { AppState } from "./App";
 import { CaseLink } from "./CaseLink";
 import { CompleteForm } from "./CompleteForm";
 import { countdownOf, deadlineStart } from "./countdown";
-import { CaseForm, DeadlineForm, EventForm, LinkForm } from "./forms";
+import { CaseForm, DeadlineForm, EventForm, LinkForm, useSubmit } from "./forms";
 import { Compose, DraftItem } from "./letters";
 import * as I from "./icons";
 import { Menu } from "./Menu";
@@ -222,7 +224,14 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
   }, [start, onStarted]);
   const st: CaseStatus = caseStatus(c, today);
   const cd = countdownOf(c, st, today);
-  const rule = db.deadlineRules.find((r) => r.category === c.category);
+  const rule = scopedDb(db, c).deadlineRules.find((r) => r.category === c.category);
+  const { error, run } = useSubmit();
+  /** A change made with one click: what went wrong is shown, not lost. */
+  const act = (op: string, args: object) =>
+    run(async () => {
+      await action(op, { caseId: c.id, ...args });
+      await reload();
+    });
   const closeAndReload = async () => {
     setDialog(null);
     await reload();
@@ -236,8 +245,9 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
   const runStep = (a: StepAction) => {
     if (a.type === "ask") void copy(a.command);
     else if (a.type === "open-draft") showDraft(a.draftId);
-    else if (a.type === "done") void action("updateDeadline", { caseId: c.id, deadlineId: a.deadlineId, patch: { doneAt: today } }).then(reload);
-    else if (a.type === "accept") void action("updateEvent", { caseId: c.id, eventId: a.eventId, patch: { accepted: true } }).then(reload);
+    else if (a.type === "done") void act("updateDeadline", { deadlineId: a.deadlineId, patch: { doneAt: today } });
+    else if (a.type === "accept") void act("updateEvent", { eventId: a.eventId, patch: { accepted: true } });
+    else if (a.type === "stage") void act("updateCase", { patch: { stage: a.stage } });
     else setDialog(stepDialog(a, c, db.inbox) ?? null);
   };
 
@@ -248,8 +258,11 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
 
   const removeEvent = async (e: CaseEvent, alsoIn: Case[]) => {
     if (!confirm(alsoIn.length ? `Usunąć „${e.title}” z tej sprawy? W #${alsoIn.map((o) => o.id).join(", #")} pismo i pliki zostaną.` : `Usunąć zdarzenie „${e.title}” razem z plikami?`)) return;
-    await action("deleteEvent", { caseId: c.id, eventId: e.id });
-    await reload();
+    await act("deleteEvent", { eventId: e.id });
+  };
+  const removeFile = async (e: CaseEvent, f: FileRef, alsoIn: Case[]) => {
+    if (!confirm(`Usunąć plik „${f.name}”?${alsoIn.length ? ` To samo pismo jest w #${alsoIn.map((o) => o.id).join(", #")}, więc zniknie i tam.` : ""}`)) return;
+    await act("removeFile", { eventId: e.id, fileId: f.id });
   };
 
   const bare = new Set(unproven(c).map((e) => e.id));
@@ -339,11 +352,15 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
             {!!e.files.length && (
               <div className="files">
                 {e.files.map((f) => (
-                  <a key={f.id} className="file" href={fileUrl(f.id)} target="_blank" rel="noreferrer">
-                    <I.Clip size={14} />
-                    {f.name}
-                    {f.pages ? ` · ${f.pages} str.` : ""}
-                  </a>
+                  <span key={f.id} className="file">
+                    <a href={fileUrl(f.id)} target="_blank" rel="noreferrer">
+                      <I.Clip size={14} /> {f.name}
+                      {f.pages ? ` · ${f.pages} str.` : ""}
+                    </a>
+                    <button className="file-x" aria-label={`Usuń ${f.name}`} title="Usuń plik" onClick={() => void removeFile(e, f, alsoIn)}>
+                      ✕
+                    </button>
+                  </span>
                 ))}
               </div>
             )}
@@ -358,7 +375,7 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
                 <button className="btn link" onClick={() => setDialog({ kind: "event", event: e })}>
                   Dołącz
                 </button>{" · "}
-                <button className="btn link" onClick={() => void action("updateEvent", { caseId: c.id, eventId: e.id, patch: { proof: true } }).then(reload)}>
+                <button className="btn link" onClick={() => void act("updateEvent", { eventId: e.id, patch: { proof: true } })}>
                   Mam je poza Cerberem
                 </button>
               </div>
@@ -413,7 +430,7 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
           <span>
             {d.party === "me" ? "Mój termin: " : ""}
             {d.label} –{" "}
-            {s.state === "late" ? `minął, brak ${d.party === "coop" ? "odpowiedzi" : "działania"}` : s.left === 0 ? "mija dziś" : `zostało ${plDays(s.left)}`}
+            {s.state === "late" ? d.type === "reply" ? "minął, brak odpowiedzi" : `minął, nie ${d.party === "coop" ? "wykonano" : "zrobione"}` : s.left === 0 ? "mija dziś" : `zostało ${plDays(s.left)}`}
           </span>
         </li>
       ),
@@ -475,6 +492,8 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
           <I.Back size={16} /> Lista
         </button>
       </div>
+
+      {error && <div className="error">{error}</div>}
 
       <header className="case-head">
         <div className="info">

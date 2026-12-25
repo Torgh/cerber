@@ -5,7 +5,7 @@ import { searchRules } from "@/lib/rules";
 import { CATEGORIES, CATEGORY_LABEL, RULES_KIND_LABEL, type Category, type RulesDoc, type RulesKind } from "@/lib/types";
 import { action, fileUrl, upload } from "./api";
 import type { AppState } from "./App";
-import { Modal } from "./forms";
+import { CancelButton, Modal } from "./forms";
 import { Clip } from "./icons";
 import { CoopCard, FilingRules, LawsCard, OrganRules } from "./RuleSettings";
 
@@ -80,9 +80,7 @@ function ImportForm({ docs, onClose, onSaved }: { docs: RulesDoc[]; onClose: () 
       </p>
       {error && <div className="error">{error}</div>}
       <div className="actions">
-        <button className="btn" onClick={onClose}>
-          Anuluj
-        </button>
+        <CancelButton />
         <button className="btn primary" disabled={busy || !title.trim() || (!file && !text.trim())} onClick={save}>
           {busy ? "Wczytywanie…" : "Wczytaj"}
         </button>

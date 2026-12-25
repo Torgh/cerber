@@ -68,8 +68,9 @@ async function take(files: Incoming[], via: InboxItem["via"], note?: string): Pr
 /** Files dropped together: every e-mail on its own, the rest as one thing (the pages of a scan, photos of one problem). */
 export async function takeDropped(files: Incoming[], note?: string): Promise<InboxItem[]> {
   const out: InboxItem[] = [];
-  for (const f of files.filter((x) => isMail(x.name))) out.push(await take([f], "drop"));
   const rest = files.filter((x) => !isMail(x.name));
+  // The sentence belongs to the photos or scans; with e-mails alone it is about them.
+  for (const f of files.filter((x) => isMail(x.name))) out.push(await take([f], "drop", rest.length ? undefined : note));
   if (rest.length || (note?.trim() && !out.length)) out.push(await take(rest, "drop", note));
   return out;
 }
