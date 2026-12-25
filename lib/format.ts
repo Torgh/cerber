@@ -100,7 +100,7 @@ export function caseText(c: Case, today: string, db?: Db): string {
     if (e.draftId) lines.push(`  📝 Treść: projekt [${e.draftId}]`);
     for (const f of e.files) lines.push(`  📎 ${f.name} [file ${f.id}]${f.pages ? `, ${f.pages} str.` : ""}`);
     if (e.analysis) {
-      lines.push(`  🤖 Analiza: ${e.analysis.summary}`);
+      lines.push(`  ${e.analysis.by ? "Ocena użytkownika" : "🤖 Analiza"}: ${e.analysis.summary || "przeczytane"}`);
       for (const p of e.analysis.points ?? []) lines.push(`    - ${p.answered === "yes" ? "✓" : p.answered === "partly" ? "½" : "✗"} ${p.point}${p.gap ? ` (${pointLabel(p)})` : ""}${p.note ? ` – ${p.note}` : ""}${p.basis ? ` [podstawa: ${p.basis}]` : ""}${p.reply ? `\n      do pisma: ${p.reply}` : ""}`);
       if (e.analysis.decision) lines.push(`    - Rozstrzygnięcie: ${DECISION_LABEL[e.analysis.decision]}`);
       for (const i of e.analysis.issues ?? []) lines.push(`    - ⚠ ${i.text}${i.source ? ` (${i.source})` : ""}`);

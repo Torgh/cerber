@@ -30,6 +30,7 @@ import {
 } from "@/lib/types";
 import { action, fileUrl, toInbox } from "./api";
 import type { AppState } from "./App";
+import { AssessForm } from "./AssessForm";
 import { CaseLink } from "./CaseLink";
 import { CompleteForm } from "./CompleteForm";
 import { countdownOf, deadlineStart } from "./countdown";
@@ -44,6 +45,7 @@ type Dialog =
   | { kind: "complete" }
   | { kind: "event"; event?: CaseEvent; initialKind?: EventKind; draft?: Draft; files?: File[]; incoming?: InboxItem }
   | { kind: "deadline"; deadline?: Deadline }
+  | { kind: "assess"; event: CaseEvent }
   | { kind: "link"; event?: CaseEvent }
   | { kind: "compose"; variant?: LetterVariant }
   | null;
@@ -137,9 +139,9 @@ function AnalysisBox({ e }: { e: CaseEvent }) {
   return (
     <div className="analysis">
       <h4>
-        <I.Spark size={14} /> Analiza Claude · {formatDate(a.at.slice(0, 10))}
+        {a.by ? <I.Note size={14} /> : <I.Spark size={14} />} {a.by ? "Moja ocena" : "Analiza Claude"} · {formatDate(a.at.slice(0, 10))}
       </h4>
-      <div style={{ whiteSpace: "pre-wrap" }}>{a.summary}</div>
+      <div style={{ whiteSpace: "pre-wrap" }}>{a.summary || (a.points?.length || a.decision || a.formal ? "" : "Przeczytane.")}</div>
       {(!!a.points?.length || !!a.issues?.length) && (
         <ul>
           {a.points?.map((p, i) => (
@@ -203,6 +205,10 @@ function stepDialog(a: StepAction | undefined, c: Case, inbox: InboxItem[]): Dia
   if (a?.type === "event") return { kind: "event", initialKind: a.kind, draft: c.drafts.find((d) => d.id === a.draftId) };
   if (a?.type === "deadline") return { kind: "deadline", deadline: c.deadlines.find((d) => d.id === a.deadlineId) };
   if (a?.type === "compose") return { kind: "compose", variant: a.variant };
+  if (a?.type === "assess") {
+    const event = c.events.find((e) => e.id === a.eventId);
+    return event && { kind: "assess", event };
+  }
   if (a?.type === "edit-case") return { kind: "case" };
   return undefined;
 }
@@ -395,8 +401,12 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
               e.files.length > 0 && (
                 <div className="analysis">
                   <h4>
-                    <I.Spark size={14} /> Czeka na analizę
+                    <I.Spark size={14} /> Czeka na ocenę
                   </h4>
+                  <button className="btn link" onClick={() => setDialog({ kind: "assess", event: e })}>
+                    Oceń odpowiedź
+                  </button>{" "}
+                  <span className="muted">albo</span>{" "}
                   <button className="btn link" onClick={() => copy(analyzeCommand)}>
                     {copied === analyzeCommand ? "Skopiowano ✓" : `Kopiuj: „Przeanalizuj odpowiedź spółdzielni w sprawie #${c.id}”`}
                   </button>
@@ -408,6 +418,7 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
             label={`Działania: ${e.title}`}
             items={[
               { label: "Edytuj / dołącz plik", run: () => setDialog({ kind: "event", event: e }) },
+              ...(e.kind === "response" ? [{ label: e.analysis ? "Popraw ocenę" : "Oceń odpowiedź", run: () => setDialog({ kind: "assess", event: e }) }] : []),
               ...((OUTGOING_KINDS.includes(e.kind) || e.kind === "response") && db.cases.length > 1
                 ? [{ label: "Także w innej sprawie", run: () => setDialog({ kind: "link", event: e }) }]
                 : []),
@@ -773,6 +784,7 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
 
       {dialog?.kind === "case" && <CaseForm c={c} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
       {dialog?.kind === "complete" && <CompleteForm c={c} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
+      {dialog?.kind === "assess" && <AssessForm c={c} e={dialog.event} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
       {dialog?.kind === "event" && (
         <EventForm
           c={c}

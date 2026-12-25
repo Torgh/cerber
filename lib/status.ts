@@ -27,7 +27,7 @@ export const FLAG_LABEL: Record<Flag, string> = {
   overdue: "po terminie",
   "my-overdue": "mój termin minął",
   "no-deadline": "bez terminu – ustaw",
-  "to-analyze": "odpowiedź do analizy",
+  "to-analyze": "odpowiedź do przeczytania",
   "late-reply": "odpowiedź po zamknięciu",
   "draft-unsent": "projekt pisma do wysłania",
   incomplete: "niepełna odpowiedź",
@@ -150,7 +150,7 @@ export interface CaseStatus {
   /** The open deadline that matters most: the most overdue, else the nearest. */
   next?: DeadlineState;
   open: DeadlineState[];
-  /** Replies with a scan that Claude has not analysed yet. */
+  /** Replies with a scan that neither the user nor Claude has assessed yet. */
   toAnalyze: string[];
   /** Drafts not marked as sent. */
   unsent: Draft[];

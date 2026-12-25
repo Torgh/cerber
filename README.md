@@ -19,6 +19,7 @@
 - **Oś terminu.** W sprawie pasek od Twojego pisma do terminu i dalej do dziś: na niebiesko czas, który spółdzielnia miała, w czerwone paski dni zwłoki.
 - **Oś czasu od najnowszych.** Trzy ostatnie zdarzenia i odpowiedzi do analizy są rozwinięte, starsze zwinięte do jednej linii. Rzadsze działania (edycja, dołączenie do innej sprawy, usunięcie) są w menu „⋯”. W edycji zmienisz też rodzaj zdarzenia wybrany przez pomyłkę: terminy, które z niego wynikały, Cerber ustala wtedy od nowa. Data, która jeszcze nie nadeszła, przechodzi tylko dla wizyt, oględzin i notatek.
 - **Następny krok.** Jedna karta, widoczna także przy przewijaniu długiej sprawy, mówi, co teraz zrobić, z jednym przyciskiem: otwórz gotowy projekt ponaglenia, skopiuj polecenie dla Claude'a („Przeanalizuj odpowiedź spółdzielni w sprawie #4”), ustaw brakujący termin, odhacz swój termin, wgraj odpowiedź.
+- **Własna ocena odpowiedzi.** Bez Claude'a sam zaznaczasz przy każdym żądaniu, czy odpowiedź je załatwia, kto ją podpisał, co rozstrzyga i co obiecuje. Żądania Cerber bierze z wysłanego pisma. Od tej oceny zależą następne kroki tak samo jak od analizy Claude'a, a pusty formularz oznacza odpowiedź jako przeczytaną. Ocenę, także tę od Claude'a, poprawisz w menu „⋯”.
 - **Niepełne odpowiedzi i sprawy bez ruchu.** Odpowiedź, która według analizy załatwia mniej niż połowę Twoich punktów, nie odhacza terminu na zielono – widać *½ odpowiedź niepełna*, a sprawa trafia do „Wymaga działania”, także gdy biegnie jeszcze jakaś obietnica; możesz odpowiedzieć na niezałatwione punkty albo wybrać *Na razie czekam*. Sprawa z odpowiedzią, bez terminów i bez zdarzeń od 14 dni dostaje flagę *brak następnego kroku*.
 - **Skany i dokumenty.** Skan upuszczony na sprawę otwiera formularz odpowiedzi spółdzielni z tym plikiem. PDF-y, zdjęcia, e-maile (`.msg`, `.eml`) i inne pliki przy każdym zdarzeniu, do otwarcia jednym kliknięciem. Claude czyta z e-maila nadawcę, adresatów, datę wysłania, treść i załączniki.
 - **Skrzynka.** Na ekranie *Na dziś* upuszczasz e-mail (`.msg`, `.eml`), skan albo zdjęcie z jednym zdaniem opisu. Cerber odczytuje daty i sygnaturę, a po sygnaturze, temacie lub słowach proponuje sprawę. Na oś czasu nic nie trafia, dopóki tego nie zatwierdzisz; z tej samej pozycji możesz też założyć nową sprawę.
@@ -151,6 +152,7 @@ lib/
   rules.ts                     podział regulaminu na paragrafy, wyszukiwanie
   filing.ts                    który termin ma pismo, do kogo następne i kto je podpisuje
   topics.ts, laws.ts           tematy zgłoszeń (żądania, przepisy, adresat) i lista ustaw
+  assess.ts                    żądania z pisma, z którymi porównuje się odpowiedź
   excuses.ts, template.ts      riposty na argumenty spółdzielni; wypełnianie jej wzorów
   complete.ts                  czego brakuje w starszej sprawie i propozycje
   package.ts                   co wysłać razem z pismem; e-mail .eml
