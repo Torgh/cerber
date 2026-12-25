@@ -5,6 +5,7 @@ import { ACTION_FLAGS, type CaseStatus } from "@/lib/status";
 import type { Case } from "@/lib/types";
 import type { AppState } from "./App";
 import { CaseLink } from "./CaseLink";
+import { InboxPanel } from "./InboxPanel";
 import { SetupCard } from "./SetupCard";
 import { StepCard, useCopy } from "./StepCard";
 
@@ -42,6 +43,7 @@ export default function TodayView({ app, rows }: { app: AppState; rows: { c: Cas
           {todo.length ? `${todo.length} ${plural(todo.length, "sprawa wymaga", "sprawy wymagają", "spraw wymaga")} działania.` : "Nic nie wymaga teraz działania."}
         </p>
       </header>
+      <InboxPanel app={app} />
       <SetupCard app={app} />
       {todo.length > 0 && (
         <div className="today-steps">

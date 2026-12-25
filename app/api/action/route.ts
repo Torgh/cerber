@@ -51,6 +51,8 @@ function run(db: Db, op: unknown, a: any): unknown {
       return ops.removeDraftFile(db, a.caseId, a.draftId, a.fileId);
     case "deleteDraft":
       return ops.deleteDraft(db, a.caseId, a.draftId);
+    case "deleteInbox":
+      return ops.deleteInbox(db, a.id);
     case "deleteRules":
       return ops.deleteRules(db, a.id);
     case "setDeadlineRule":
@@ -76,6 +78,7 @@ function released(op: string, result: any): FileRef[] {
     case "deleteEvent":
     case "linkEvents":
     case "deleteDraft":
+    case "deleteInbox":
       return result as FileRef[];
     case "removeFile":
     case "removeDraftFile":

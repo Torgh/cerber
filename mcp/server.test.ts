@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { takeDropped } from "../lib/server/inbox";
 import { sampleMsg, samplePdf } from "../lib/testUtils";
 
 let dir = "";
@@ -223,5 +224,29 @@ describe("MCP server", () => {
     const r = await call("get_case", { case_id: 404 });
     expect(r.isError).toBe(true);
     expect(r.text).toContain("Nie ma sprawy #404");
+  });
+
+  it("files things from the inbox into a case or a new one", async () => {
+    process.env.CERBER_DATA_DIR = path.join(dir, "data");
+    try {
+      const [reply, photo] = await takeDropped(
+        [
+          { name: "odp.eml", data: new TextEncoder().encode("From: biuro@example.org\r\nSubject: Domofon na klatce\r\nDate: Fri, 16 Oct 2026 10:00:00 +0200\r\n\r\nNaprawimy.") },
+          { name: "a.jpg", data: new Uint8Array([1]) },
+        ],
+        "Rozbita szyba w bramie",
+      );
+      const id = /#(\d+)/.exec((await call("create_case", { title: "Domofon na klatce", category: "defect" })).text)![1];
+      expect((await call("get_overview")).text).toContain("Skrzynka");
+      expect((await call("get_inbox")).text).toContain(`pasuje: #${id}`);
+      expect((await call("get_inbox", { item_id: reply.id })).text).toContain("Naprawimy.");
+      expect((await call("file_inbox", { item_id: reply.id, case_id: Number(id) })).text).toContain("2026-10-16");
+      const started = await call("start_case", { title: "Rozbita szyba w bramie", facts: "Szyba jest rozbita.", inbox_id: photo.id });
+      expect(started.text).toContain("Utworzono sprawę");
+      expect(started.text).toContain("a.jpg");
+      expect((await call("get_inbox")).text).toBe("Skrzynka jest pusta.");
+    } finally {
+      delete process.env.CERBER_DATA_DIR;
+    }
   });
 });
