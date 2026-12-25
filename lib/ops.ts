@@ -9,11 +9,13 @@ import { filingRule, replyRule } from "./filing";
 import { inboxEvent, inboxMatches, inboxTitle } from "./inbox";
 import { ccFor, fillBlanks, replyLetter, withCc, withGroup, type LetterVariant } from "./letters";
 import { nextStep } from "./nextStep";
+import { SUIT_SOURCE } from "./records";
 import { canonRef, splitSections } from "./rules";
 import { scopedDb } from "./scope";
 import { caseStatus } from "./status";
 import { TEMPLATE_FIELDS, unknownFields } from "./template";
 import {
+  COST_LABEL,
   EVENT_KINDS,
   OUTGOING_KINDS,
   type Addressee,
@@ -22,6 +24,7 @@ import {
   type CaseEvent,
   type Category,
   type Coop,
+  type Cost,
   type Count,
   type Db,
   type Deadline,
@@ -35,6 +38,7 @@ import {
   type Gap,
   type LawInfo,
   type Method,
+  type Observation,
   type Organ,
   type OrganRule,
   type Outcome,
@@ -196,6 +200,8 @@ export function restoreTrash(db: Db, id: string): TrashItem {
     const c = db.cases.find((o) => o.id === x.caseId);
     if (!c) throw new OpError(`Sprawa #${x.caseId} też jest usunięta. Najpierw przywróć sprawę.`);
     if (x.kind === "draft") restoreDraft(db, c, x);
+    else if (x.kind === "observation") c.observations = [...(c.observations ?? []), x.observation!];
+    else if (x.kind === "cost") c.costs = [...(c.costs ?? []), x.cost!];
     else restoreEvent(c, x);
     touch(db, c);
   }
@@ -292,10 +298,10 @@ export function linkCases(db: Db, caseId: number, otherId: number, unlink = fals
   touch(db, b);
 }
 
-const caseFiles = (c: Case): FileRef[] => [...c.events.flatMap((e) => e.files), ...c.drafts.flatMap((d) => d.files ?? [])];
+const caseFiles = (c: Case): FileRef[] => [...c.events.flatMap((e) => e.files), ...c.drafts.flatMap((d) => d.files ?? []), ...(c.costs ?? []).flatMap((x) => x.file ?? [])];
 
 function trashFiles(x: TrashItem): FileRef[] {
-  return [...(x.case ? caseFiles(x.case) : []), ...(x.event?.files ?? []), ...(x.draft?.files ?? []), ...(x.file ? [x.file] : []), ...(x.inbox?.files ?? [])];
+  return [...(x.case ? caseFiles(x.case) : []), ...(x.event?.files ?? []), ...(x.draft?.files ?? []), ...(x.file ? [x.file] : []), ...(x.inbox?.files ?? []), ...(x.cost?.file ? [x.cost.file] : [])];
 }
 
 /** Every file the data points to, the trash included. */
@@ -967,7 +973,113 @@ export function completeCase(db: Db, caseId: number, input: CompleteInput, today
 }
 
 /** What a draft becomes when it is sent. */
-export type DraftMeta = Pick<Draft, "kind" | "addressee" | "cc" | "authority" | "senderId" | "files" | "replyDays" | "meets" | "also"> & {
+export interface CallInput {
+  date: string;
+  /** Who I spoke to. */
+  who?: string;
+  text: string;
+  /** What they promised, and by when. */
+  promise?: string;
+  due?: string;
+}
+
+/** A phone call on the timeline; a promise with a date becomes the cooperative's deadline. */
+export function noteCall(db: Db, caseId: number, input: CallInput): { event: CaseEvent; deadline?: Deadline } {
+  const who = input.who?.trim();
+  const promise = input.promise?.trim();
+  if (!input.text.trim() && !promise) throw new OpError("Napisz, co ustalono.");
+  if (input.due && !promise) throw new OpError("Napisz, co obiecano do tego dnia.");
+  if (input.due) checkDate(input.due, "Termin obietnicy");
+  const description = [input.text.trim(), promise && `Obietnica: ${promise}${input.due ? `, do ${formatDate(input.due)}` : ", bez podanej daty"}.`].filter(Boolean).join("\n");
+  const { event } = addEvent(db, caseId, { date: input.date, kind: "call", title: who ? `Telefon: ${who}` : undefined, description });
+  if (!promise || !input.due) return { event };
+  const deadline = addDeadline(db, caseId, { party: "coop", label: promise, due: input.due, basis: "manual", source: `telefon z ${formatDate(input.date)}${who ? `, ${who}` : ""}`, fromEventId: event.id }, today());
+  return { event, deadline };
+}
+
+function checkPast(date: string, what: string) {
+  checkDate(date, what);
+  if (date > today()) throw new OpError(`${what} jeszcze nie nadeszła.`);
+}
+
+export function addObservation(db: Db, caseId: number, input: Omit<Observation, "id">): Observation {
+  const c = getCase(db, caseId);
+  checkPast(input.date, "Data obserwacji");
+  if (input.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time)) throw new OpError("Podaj godzinę, np. 22:30.");
+  if (!input.what?.trim()) throw new OpError("Napisz, co zaobserwowano.");
+  const x: Observation = { id: nanoid(10), date: input.date, time: input.time || undefined, what: input.what.trim(), value: input.value?.trim() || undefined, note: input.note?.trim() || undefined };
+  c.observations = [...(c.observations ?? []), x];
+  touch(db, c);
+  return x;
+}
+
+export function deleteObservation(db: Db, caseId: number, id: string) {
+  const c = getCase(db, caseId);
+  const x = c.observations?.find((o) => o.id === id);
+  if (!x) throw new OpError("Nie ma takiej obserwacji.", 404);
+  toTrash(db, { kind: "observation", label: `Obserwacja z ${formatDate(x.date)}: ${x.what}`, caseId, demo: c.demo, observation: x });
+  c.observations = c.observations!.filter((o) => o !== x);
+  touch(db, c);
+}
+
+/** `amount` in grosze. */
+export function addCost(db: Db, caseId: number, input: Omit<Cost, "id">): Cost {
+  const c = getCase(db, caseId);
+  checkPast(input.date, "Data kosztu");
+  if (!input.label?.trim()) throw new OpError("Napisz, za co jest ta kwota.");
+  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new OpError("Podaj kwotę większą od zera, np. 249,90.");
+  if (!(input.kind in COST_LABEL)) throw new OpError("Nieznany rodzaj kwoty.");
+  const x: Cost = { id: nanoid(10), date: input.date, kind: input.kind, label: input.label.trim(), amount: input.amount, file: input.file };
+  c.costs = [...(c.costs ?? []), x];
+  touch(db, c);
+  return x;
+}
+
+export function deleteCost(db: Db, caseId: number, id: string) {
+  const c = getCase(db, caseId);
+  const x = c.costs?.find((o) => o.id === id);
+  if (!x) throw new OpError("Nie ma takiej kwoty.", 404);
+  toTrash(db, { kind: "cost", label: `Kwota: ${x.label}`, caseId, demo: c.demo, cost: x });
+  c.costs = c.costs!.filter((o) => o !== x);
+  touch(db, c);
+}
+
+const SUIT_DAYS = 42;
+
+export interface SuitInput {
+  /** The day of the General Meeting; when it met in parts, the first of them is the safe choice. */
+  meeting: string;
+  /**
+   * What the six weeks are counted from: the meeting; the day I learned of the resolution, when I was absent because
+   * the meeting was wrongly convened; or the notice, when the act or the statute requires one (§ 7).
+   */
+  from: "meeting" | "learned" | "notice";
+  /** The day of that, for "learned" and "notice". */
+  date?: string;
+}
+
+/**
+ * My time to sue for a resolution of the General Meeting to be set aside. Unlike other deadlines it is not moved past
+ * a weekend: whether that rule applies here is for a lawyer to say, and the earlier day is always safe.
+ */
+export function addSuitDeadline(db: Db, caseId: number, input: SuitInput): Deadline {
+  const c = getCase(db, caseId);
+  checkPast(input.meeting, "Data zebrania");
+  let start = input.meeting;
+  if (input.from !== "meeting") {
+    if (!input.date) throw new OpError(input.from === "learned" ? "Podaj dzień, w którym dowiedziałeś się o uchwale." : "Podaj dzień zawiadomienia o uchwale.");
+    checkPast(input.date, "Ta data");
+    if (input.date < input.meeting) throw new OpError("Ta data jest wcześniejsza niż zebranie.");
+    start = input.date;
+  }
+  if (c.deadlines.some((d) => d.source === SUIT_SOURCE && !d.doneAt && !d.dropped)) throw new OpError("Ten termin jest już w sprawie. Popraw go w Terminach.");
+  const six = addDays(start, SUIT_DAYS);
+  const year = addDays(input.meeting, 364);
+  const due = input.from === "learned" && year < six ? year : six;
+  return addDeadline(db, caseId, { party: "me", label: "Pozew o uchylenie uchwały Walnego Zgromadzenia", due, basis: "law", source: SUIT_SOURCE }, today());
+}
+
+export type DraftMeta = Pick<Draft, "claim" | "kind" | "addressee" | "cc" | "authority" | "senderId" | "files" | "replyDays" | "meets" | "also"> & {
   /** Neighbours who support the letter; null: it is not a group letter any more. */
   group?: string[] | null;
 };
@@ -1002,6 +1114,11 @@ function applyDraftMeta(db: Db, c: Case, d: Draft, m: Partial<Record<keyof Draft
     const ids = [...new Set(meta.also)].filter((id) => id !== c.id);
     for (const id of ids) getCase(db, id);
     d.also = ids.length ? ids : undefined;
+  }
+  if (meta.claim && !d.claim) {
+    d.claim = true;
+    const receipts = (c.costs ?? []).flatMap((x) => (x.file && x.kind !== "paid" ? [{ ...x.file }] : []));
+    if (receipts.length) d.files = [...(d.files ?? []), ...receipts];
   }
   if (meta.files?.length) d.files = [...(d.files ?? []), ...meta.files];
 }

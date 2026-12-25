@@ -34,12 +34,16 @@
 - **Jedno pismo w kilku sprawach.** Odpowiedź na dwie sprawy dodajesz raz i wskazujesz drugą sprawę: pliki są wspólne, poprawki trafiają do obu, analiza zostaje osobna. Sprawy można też po prostu powiązać.
 - **Forma odpowiedzi.** Analiza zapisuje, kto podpisał pismo (Zarząd czy administracja), czy jest uzasadnienie i pouczenie o odwołaniu.
 - **Zestawienie do skargi.** Przycisk *Zestawienie* w sprawie otwiera chronologię do druku lub PDF: pisma z sygnaturami, terminy i jak się skończyły, przesuwane obietnice, punkty niezałatwione, braki formalne. Zakładka *Zestawienie i osoby* pokazuje, jak spółdzielnia odpowiada: ile w terminie, mediana dni, bez odpowiedzi po terminie – razem, według lat i według inicjałów z sygnatury.
-- **Od problemu do pisma.** *Nowa* prowadzi przez trzy kroki: opis i zdjęcia, żądania i przepisy, gotowe pismo. Cerber rozpoznaje temat (prąd, gaz, przeciek, ogrzewanie, drzwi i okna, śmieci, plac zabaw, chodniki, szkodniki, porzucony pojazd, kopie dokumentów, opłaty, zgoda na montaż, wykup lokalu…), proponuje adresata, ponumerowane żądania i przepisy. Regulamin przeszukuje według Twojego opisu. Sprawę z zagrożeniem oznacza jako *pilną* i trzyma na górze listy.
+- **Od problemu do pisma.** *Nowa* prowadzi przez trzy kroki: opis i zdjęcia, żądania i przepisy, gotowe pismo. Cerber rozpoznaje temat (prąd, gaz, przeciek, ogrzewanie, drzwi i okna, śmieci, plac zabaw, chodniki, szkodniki, porzucony pojazd, kopie dokumentów, opłaty, zgoda na montaż, wykup lokalu, dostępność, uchwały…), proponuje adresata, ponumerowane żądania i przepisy. Regulamin przeszukuje według Twojego opisu. Sprawę z zagrożeniem oznacza jako *pilną* i trzyma na górze listy.
 - **Podpowiedzi odpowiedzi.** *Przygotuj pismo* układa z danych sprawy ponaglenie, odpowiedź na niezałatwione punkty, pytanie o stan sprawy, wniosek o stanowisko Zarządu, odwołanie lub skargę do Rady Nadzorczej, odwołanie do Walnego albo zawiadomienie organu zewnętrznego. Działa bez Claude'a; prywatne notatki nigdy nie trafiają do pisma. Czego brakuje, zostaje w `[nawiasach]`. Pismo odróżnia punkt pominięty, odmowę i odpowiedź bez wykonania, a gdy tego nie wiadomo, pisze tylko, że punkt jest niezałatwiony. Do każdego punktu możesz wybrać przepis z bazy.
 - **Riposty na typowe argumenty.** „Brak środków”, „sprawa w toku”, „proszę złożyć na wzorze”, RODO, podpis administracji zamiast Zarządu, „to nie nasz obowiązek”, „nie stwierdzono usterki”: Cerber rozpoznaje je w odpowiedzi i proponuje akapit, żądanie i przepis, a Ty decydujesz, czy trafią do pisma. Gdy regulamin rzeczywiście wymaga wzoru, mówi to wprost.
 - **Jedno pismo w kilku sprawach naraz.** Gdy spółdzielnia odpowiedziała jednym pismem na dwie sprawy albo sprawy są powiązane, uzupełnienie, wniosek do Zarządu lub skarga mogą objąć obie. Po wysłaniu pismo trafia na obie osie czasu.
 - **Wzory spółdzielni.** Treść wzoru z regulaminu zapisujesz raz w *Wymogach formalnych*, z polami `{nadawca}`, `{żądania}` i innymi, a Cerber wypełnia je danymi sprawy.
 - **Starsze sprawy.** Gdy brakuje tematu, adresatów lub rozstrzygnięcia, albo opis wskazuje na zagrożenie, a sprawa nie jest oznaczona jako pilna, Cerber proponuje wartości, a Ty je zatwierdzasz.
+- **Telefon.** Rozmowę zapisujesz jednym formularzem: kiedy, z kim, co ustalono, co i do kiedy obiecano. Obietnica z datą staje się terminem spółdzielni.
+- **Obserwacje.** Dzienniczek tego, co się powtarza (temperatura, hałas, awarie windy). Tabela trafia do zestawienia i do skargi.
+- **Koszty i szkody.** Kwoty z rachunkami, zwroty i suma do roszczenia. *Wezwanie do zapłaty* układa się z tych danych i od razu ma rachunki w załączniku.
+- **Zaskarżenie uchwały.** W sprawie o uchwałę Walnego Zgromadzenia podajesz dzień zebrania, a Cerber pilnuje sześciu tygodni na pozew (art. 42 § 6 ustawy Prawo spółdzielcze). Tego terminu nie przesuwa z weekendu, żeby zostawić zapas. Pozwu nie układa.
 - **Potwierdzenie złożenia.** Pismo z biegnącym terminem, ale bez pieczątki lub dowodu nadania, jest oznaczone.
 - **Ustawy z API Sejmu.** Ustawa o spółdzielniach mieszkaniowych, Prawo spółdzielcze, Prawo budowlane, ustawa o odpadach, Kodeks cywilny, Prawo o ruchu drogowym, ustawa o utrzymaniu czystości i porządku w gminach oraz ustawa o zapobieganiu zakażeniom i chorobom zakaźnym: najnowszy tekst jednolity jednym kliknięciem, z ostrzeżeniem, gdy ustawę zmieniono później.
 - **Kontrola przed wysłaniem.** Każdy powołany przepis jest szukany w bazie, a niepotwierdzony zaznaczony. Do tego adresat i jego termin, uprawniony nadawca, wymagany wzór, niewypełnione i wykropkowane pola, brak załączników. Cerber porównuje numery przepisów, nie ich sens.
@@ -91,6 +95,8 @@ Przykłady:
 | `create_case`, `update_case` | Nowa sprawa; tytuł, kategoria, temat, etap, wynik |
 | `complete_case` | Uzupełnia brakujące dane starszej sprawy: temat, pilność, adresatów, kto podpisał odpowiedź i co rozstrzyga |
 | `add_event`, `update_event`, `attach_document` | Zdarzenia na osi czasu i pliki z dysku; pismo zakłada termin odpowiedzi z reguły kategorii albo podany `reply_deadline`; daty pisma i nadawca |
+| `note_call`, `add_observation`, `add_cost` | Rozmowa telefoniczna z obietnicą, powtarzające się obserwacje, koszty i szkody z rachunkiem |
+| `set_suit_deadline` | Sześć tygodni na pozew o uchylenie uchwały Walnego Zgromadzenia |
 | `share_event`, `link_events`, `link_cases` | To samo pismo w kilku sprawach (wspólne pliki), połączenie pisma dodanego dwa razy, sprawy powiązane |
 | `read_document` | Strony skanu jako obrazy i warstwa tekstowa PDF-u (e-mail `.msg` / `.eml`: nagłówki, treść, załączniki), razem z kontekstem sprawy i listą rzeczy do sprawdzenia |
 | `read_scan` | Dowolny plik z dysku (np. zeskanowany regulamin) bez zapisywania go |
@@ -159,6 +165,7 @@ lib/
   rules.ts                     podział regulaminu na paragrafy, wyszukiwanie
   filing.ts                    który termin ma pismo, do kogo następne i kto je podpisuje
   topics.ts, laws.ts           tematy zgłoszeń (żądania, przepisy, adresat) i lista ustaw
+  records.ts                   obserwacje, koszty i suma do roszczenia
   assess.ts                    żądania z pisma, z którymi porównuje się odpowiedź
   excuses.ts, template.ts      riposty na argumenty spółdzielni; wypełnianie jej wzorów
   complete.ts                  czego brakuje w starszej sprawie i propozycje

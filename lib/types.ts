@@ -296,9 +296,39 @@ export interface Draft {
   group?: string[];
   /** Prepared by Cerber when this deadline of the cooperative passed. */
   auto?: string;
+  /** A demand for payment: the receipts go with it. */
+  claim?: boolean;
   /** Sent on this date: the letter is the event sentEventId on the timeline. */
   sentAt?: string;
   sentEventId?: string;
+}
+
+/** Something noticed again and again: the temperature in the flat, noise, a lift out of order. */
+export interface Observation {
+  id: string;
+  date: string;
+  /** "22:30" */
+  time?: string;
+  what: string;
+  /** "15,5 °C", "3 godziny" */
+  value?: string;
+  note?: string;
+}
+
+export type CostKind = "cost" | "damage" | "paid";
+
+export const COST_LABEL: Record<CostKind, string> = { cost: "koszt", damage: "szkoda", paid: "zwrócono" };
+
+/** Money in a case: what I spent, what was damaged, what came back. */
+export interface Cost {
+  id: string;
+  date: string;
+  kind: CostKind;
+  label: string;
+  /** In grosze. */
+  amount: number;
+  /** The receipt or the estimate. */
+  file?: FileRef;
 }
 
 export interface Case {
@@ -317,6 +347,8 @@ export interface Case {
   events: CaseEvent[];
   deadlines: Deadline[];
   drafts: Draft[];
+  observations?: Observation[];
+  costs?: Cost[];
   /** A reply that came after the case was closed (event id), until the user decides whether to reopen it. */
   lateReply?: string;
   /** Cases about the same thing, both ways. */
@@ -463,7 +495,7 @@ export interface TrashItem {
   id: string;
   at: string;
   label: string;
-  kind: "case" | "event" | "draft" | "file" | "inbox";
+  kind: "case" | "event" | "draft" | "file" | "inbox" | "observation" | "cost";
   /** The case it was in. */
   caseId?: number;
   demo?: boolean;
@@ -482,6 +514,8 @@ export interface TrashItem {
   events?: { caseId: number; eventId: string }[];
   file?: FileRef;
   inbox?: InboxItem;
+  observation?: Observation;
+  cost?: Cost;
 }
 
 export interface Db {

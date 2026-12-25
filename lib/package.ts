@@ -22,7 +22,7 @@ export function packagePlan(db: Pick<Db, "cases">, c: Case, d: Draft): PackagePl
   const to = organOf(d.kind ?? "letter", d.addressee);
   const outsider = to === "council" || to === "assembly" || to === "external";
   const cases = [c, ...(d.also ?? []).flatMap((id) => db.cases.find((x) => x.id === id) ?? [])];
-  const history = outsider ? cases.flatMap((x) => x.events.filter((e) => (OUTGOING_KINDS.includes(e.kind) || e.kind === "response") && e.id !== d.sentEventId).flatMap((e) => e.files)) : [];
+  const history = outsider ? cases.flatMap((x) => x.events.filter((e) => (OUTGOING_KINDS.includes(e.kind) || e.kind === "response") && e.id !== d.sentEventId).flatMap((e) => e.files).concat((x.costs ?? []).flatMap((y) => y.file ?? []))) : [];
   const seen = new Set<string>();
   const all = [...(d.files ?? []), ...history].filter((f) => !seen.has(f.id) && seen.add(f.id));
   return { files: all.filter((f) => PRINTABLE.test(f.mime)), apart: all.filter((f) => !PRINTABLE.test(f.mime)), chronologies: outsider ? cases : [] };
