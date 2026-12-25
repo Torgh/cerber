@@ -311,6 +311,7 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
                 <Icon size={14} />
                 {e.title !== EVENT_LABEL[e.kind] ? EVENT_LABEL[e.kind] : ""}
                 {e.authority ? ` · ${e.authority}` : e.addressee ? ` · ${ADDRESSEE_LABEL[e.addressee]}` : ""}
+                {e.cc ? ` · DW: ${e.cc.map((x) => ADDRESSEE_LABEL[x]).join(", ")}` : ""}
                 {e.method ? ` · ${METHOD_LABEL[e.method]}` : ""}
                 {e.reference ? ` · ${e.reference}` : ""}
               </span>

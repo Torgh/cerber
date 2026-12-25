@@ -50,7 +50,7 @@ Jak pracować:
   z projektem pisma. Przy zagrożeniu dla ludzi (prąd, gaz) powiedz najpierw, żeby zadzwonić (112, gaz 992).
 - Pismo, które użytkownik JUŻ wysłał: add_event (kind submitted / reminder / appeal / letter, data DORĘCZENIA lub złożenia, sposób).
   Podaj addressee: admin / board / council / assembly / external (z authority). Odwołania i skargi do Rady Nadzorczej
-  mają własny termin (set_organ_rule), nie termin kategorii.
+  mają własny termin (set_organ_rule), nie termin kategorii. Kopię dla innego organu (DW) podaj w cc.
   Termin odpowiedzi: jeśli kategoria ma regułę z regulaminu, zostanie użyta sama. Jeśli nie – poszukaj w regulaminie
   (search_rules) i podaj reply_deadline z paragrafem jako source; gdy regulamin nic nie mówi, ZAPYTAJ użytkownika
   i ustaw termin z basis "manual". Nigdy nie zakładaj domyślnej liczby dni.
@@ -135,6 +135,8 @@ const deadlineInput = z
   })
   .describe("Termin odpowiedzi spółdzielni");
 
+const ccField = z.array(z.enum(["admin", "board", "council", "assembly"])).optional().describe("Do wiadomości (DW): organy spółdzielni, które dostają kopię pisma. Termin liczy się tylko dla adresata. [] czyści");
+
 /** Dates and sender of a letter, for add_event / send_draft. */
 const letterFields = {
   letter_date: date.optional().describe("Data na piśmie, gdy inna niż data zdarzenia (np. pismo z 11.09 otrzymane 17.09)"),
@@ -142,9 +144,10 @@ const letterFields = {
   date_approx: z.boolean().optional().describe("Data niepewna, np. pisma brak, a datę znamy z odpowiedzi"),
   sender_id: z.string().optional().describe("Pismo użytkownika: kto je wysłał (id osoby z get_people)"),
   addressee: z.enum(ADDRESSEES as [string, ...string[]]).optional().describe(`Pismo użytkownika: do kogo. ${Object.entries(ADDRESSEE_LABEL).map(([k, v]) => `${k} = ${v}`).join("; ")}`),
+  cc: ccField,
   authority: z.string().optional().describe("Organ spoza spółdzielni (adresat pisma albo nadawca odpowiedzi), np. „Urząd miasta, wydział środowiska”"),
 };
-type LetterFields = { letter_date?: string; registered_date?: string; date_approx?: boolean; sender_id?: string; addressee?: string; authority?: string };
+type LetterFields = { letter_date?: string; registered_date?: string; date_approx?: boolean; sender_id?: string; addressee?: string; cc?: string[]; authority?: string };
 
 function letterInput(a: LetterFields) {
   return {
@@ -153,6 +156,7 @@ function letterInput(a: LetterFields) {
     dateApprox: a.date_approx,
     senderId: a.sender_id,
     addressee: a.addressee as ops.EventInput["addressee"],
+    cc: a.cc as ops.EventInput["cc"],
     authority: a.authority,
   };
 }
@@ -313,13 +317,13 @@ tool(
     no_deadline: z.boolean().optional().describe("true: pismo bez terminu odpowiedzi (nie używaj reguły kategorii)"),
     answers: z.array(z.string()).optional().describe("Odpowiedź: id terminów, które naprawdę spełnia. Domyślnie wszystkie otwarte dla pism nie nowszych niż ona; [] = pismo wstępne, nic nie spełnia"),
   },
-  async ({ case_id, files, reply_deadline, no_deadline, letter_date, registered_date, date_approx, sender_id, addressee, authority, ...rest }) => {
+  async ({ case_id, files, reply_deadline, no_deadline, letter_date, registered_date, date_approx, sender_id, addressee, cc, authority, ...rest }) => {
     const refs = await storePaths(files);
     try {
       const { event, deadline } = await mutate((db) =>
         ops.addEvent(db, case_id, {
           ...(rest as Omit<ops.EventInput, "files" | "replyDeadline">),
-          ...letterInput({ letter_date, registered_date, date_approx, sender_id, addressee, authority }),
+          ...letterInput({ letter_date, registered_date, date_approx, sender_id, addressee, cc, authority }),
           files: refs,
           replyDeadline: no_deadline ? null : (reply_deadline as ops.DeadlineInput | undefined),
         }),
@@ -360,6 +364,7 @@ tool(
     date_approx: z.boolean().optional(),
     sender_id: z.string().optional().describe("id osoby; \"\" usuwa nadawcę"),
     addressee: z.enum(ADDRESSEES as [string, ...string[]]).optional(),
+    cc: ccField,
     authority: z.string().optional().describe("Organ spoza spółdzielni; \"\" czyści"),
     proof: z.boolean().optional().describe("true: użytkownik ma potwierdzenie złożenia lub doręczenia poza Cerberem"),
     accepted: z.boolean().optional().describe("true: użytkownik zostawia niepełną odpowiedź bez reakcji (sprawa nie będzie jej wytykać)"),
@@ -675,6 +680,7 @@ function draftReport(db: Db, c: Case, d: Draft): string {
 const draftFields = {
   kind: z.enum(["submitted", "reminder", "appeal", "letter"]).optional().describe("Czym będzie po wysłaniu: zgłoszenie, ponaglenie, odwołanie lub skarga do organu, inne pismo"),
   addressee: letterFields.addressee,
+  cc: ccField,
   authority: letterFields.authority,
   sender_id: letterFields.sender_id,
   days: z.number().int().min(0).optional().describe("Termin wyznaczony w tym piśmie, w dniach (tylko gdy podał go użytkownik); po wysłaniu będzie pilnowany. 0 czyści"),
@@ -682,8 +688,8 @@ const draftFields = {
   also_cases: z.array(z.number().int()).optional().describe("Numery innych spraw, których też dotyczy – po wysłaniu trafi na ich osie czasu"),
   files: z.array(z.string()).optional().describe("Pełne ścieżki załączników (zdjęcia, skany) – zostaną skopiowane"),
 };
-type DraftFields = { kind?: string; addressee?: string; authority?: string; sender_id?: string; days?: number; meets_deadline?: string; also_cases?: number[] };
-const draftMeta = (a: DraftFields, files: FileRef[]) => ({ kind: a.kind, addressee: a.addressee, authority: a.authority, senderId: a.sender_id, replyDays: a.days, meets: a.meets_deadline, also: a.also_cases, files: files.length ? files : undefined }) as ops.DraftMeta;
+type DraftFields = { kind?: string; addressee?: string; cc?: string[]; authority?: string; sender_id?: string; days?: number; meets_deadline?: string; also_cases?: number[] };
+const draftMeta = (a: DraftFields, files: FileRef[]) => ({ kind: a.kind, addressee: a.addressee, cc: a.cc, authority: a.authority, senderId: a.sender_id, replyDays: a.days, meets: a.meets_deadline, also: a.also_cases, files: files.length ? files : undefined }) as ops.DraftMeta;
 
 tool("get_draft", "Pełna treść projektu pisma, z załącznikami i kontrolą przed wysłaniem.", { case_id: z.number().int(), draft_id: z.string() }, async ({ case_id, draft_id }) => {
   const db = await readDb();
@@ -704,15 +710,16 @@ tool(
     sender_id: z.string().optional(),
     days: z.number().int().positive().optional().describe("Termin, który użytkownik sam wyznacza w piśmie – tylko gdy go podał"),
     authority: z.string().optional().describe("Dla outside: nazwa organu"),
+    cc: ccField,
     excuses: z.array(z.enum(EXCUSES.map((x) => x.key) as [string, ...string[]])).optional().describe("Argumenty spółdzielni, na które odpowiedzieć; domyślnie zapisane w analizie"),
     also_cases: z.array(z.number().int()).optional().describe("Inne sprawy w tym samym piśmie (missing, board, council)"),
   },
-  async ({ case_id, variant, sender_id, days, authority, excuses, also_cases }) => {
+  async ({ case_id, variant, sender_id, days, authority, cc, excuses, also_cases }) => {
     const db = await readDb();
     const c = ops.getCase(db, case_id);
     const options = suggestedVariants(c, today());
     const v = (variant ?? options[0] ?? "reminder") as LetterVariant;
-    const l = replyLetter(db, c, today(), { variant: v, senderId: sender_id, days, authority, excuses: excuses as (typeof EXCUSES)[number]["key"][] | undefined, also: also_cases?.map((id) => ops.getCase(db, id)) });
+    const l = replyLetter(db, c, today(), { variant: v, senderId: sender_id, days, authority, cc: cc as Draft["cc"], excuses: excuses as (typeof EXCUSES)[number]["key"][] | undefined, also: also_cases?.map((id) => ops.getCase(db, id)) });
     const reply = lastReply(c);
     const hints: string[] = [];
     const topic = topicByKey(c.topic);
@@ -733,7 +740,7 @@ tool(
     for (const i of reply?.analysis?.issues ?? []) hints.push(`Ustalenie z analizy (nie trafia do pisma): ${i.text}${i.source ? ` (${i.source})` : ""}`);
     const joint = JOINT_VARIANTS.includes(v) ? jointCases(db, c).filter((x) => !also_cases?.includes(x.id)) : [];
     if (joint.length) hints.push(`Można połączyć w jedno pismo (also_cases): ${joint.map((x) => `#${x.id} ${x.title}`).join("; ")}.`);
-    const meta = [`kind=${l.kind}`, `addressee=${l.addressee}`, l.authority && `authority=„${l.authority}”`, l.senderId && `sender_id=${l.senderId}`, l.replyDays && `days=${l.replyDays}`, l.meets && `meets_deadline=${l.meets}`, l.also && `also_cases=[${l.also.join(", ")}]`].filter(Boolean).join(", ");
+    const meta = [`kind=${l.kind}`, `addressee=${l.addressee}`, l.cc && `cc=[${l.cc.join(", ")}]`, l.authority && `authority=„${l.authority}”`, l.senderId && `sender_id=${l.senderId}`, l.replyDays && `days=${l.replyDays}`, l.meets && `meets_deadline=${l.meets}`, l.also && `also_cases=[${l.also.join(", ")}]`].filter(Boolean).join(", ");
     return text(
       `${options.length ? "" : "Na odpowiedź na ostatnie pismo jest jeszcze czas – nowe pismo zwykle nie jest teraz potrzebne.\n"}Wariant: ${VARIANT_LABEL[v]}. Inne pasujące: ${options.filter((x) => x !== v).join(", ") || "brak"}.\nTytuł: ${l.title}\nDo save_draft: ${meta}\n\n${l.body}\n\n---\n${hints.length ? `${hints.map((h) => `- ${h}`).join("\n")}\n` : ""}Uzupełnij [pola w nawiasach], dopisz argumenty z dokumentów sprawy i sprawdzone przepisy, potem zapisz save_draft.`,
     );
@@ -762,6 +769,7 @@ tool(
     demands: z.array(z.string()).optional().describe("Domyślnie według tematu"),
     body: z.string().optional().describe("Gotowa treść pisma zamiast ułożonej"),
     addressee: draftFields.addressee,
+    cc: ccField,
     authority: draftFields.authority,
     sender_id: draftFields.sender_id,
     files: draftFields.files,
@@ -777,6 +785,7 @@ tool(
         title: a.title,
         category: cat,
         addressee: (a.addressee ?? (a.authority ? "external" : topic.addressee)) as Draft["addressee"] & string,
+        cc: a.cc as Draft["cc"],
         authority: a.authority,
         senderId: a.sender_id ?? before.people.find((p) => p.role === "member")?.id,
         facts: a.facts,
@@ -855,13 +864,13 @@ tool(
     reply_deadline: deadlineInput.optional(),
     no_deadline: z.boolean().optional(),
   },
-  async ({ case_id, draft_id, files, reply_deadline, no_deadline, letter_date, registered_date, date_approx, sender_id, addressee, authority, ...rest }) => {
+  async ({ case_id, draft_id, files, reply_deadline, no_deadline, letter_date, registered_date, date_approx, sender_id, addressee, cc, authority, ...rest }) => {
     const refs = await storePaths(files);
     try {
       const { event, deadline } = await mutate((db) =>
         ops.sendDraft(db, case_id, draft_id, {
           ...(rest as Omit<ops.EventInput, "files" | "replyDeadline" | "kind">),
-          ...letterInput({ letter_date, registered_date, date_approx, sender_id, addressee, authority }),
+          ...letterInput({ letter_date, registered_date, date_approx, sender_id, addressee, cc, authority }),
           kind: rest.kind as ops.EventInput["kind"] | undefined,
           files: refs,
           replyDeadline: no_deadline ? null : (reply_deadline as ops.DeadlineInput | undefined),

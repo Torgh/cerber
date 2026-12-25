@@ -5,7 +5,7 @@ import { formatDate, plural, today as todayIso } from "@/lib/dates";
 import { excuseByKey, excuseCaution, excusesIn } from "@/lib/excuses";
 import { bestSender, filingRule, lastReply, memberNeeded } from "@/lib/filing";
 import { LAWS } from "@/lib/laws";
-import { askClaude, caseSupport, DAYS_VARIANTS, firstLetter, jointCases, JOINT_VARIANTS, letterBody, replyLetter, suggestedVariants, VARIANT_LABEL, type LetterVariant } from "@/lib/letters";
+import { askClaude, caseSupport, ccFor, DAYS_VARIANTS, firstLetter, jointCases, JOINT_VARIANTS, letterBody, replyLetter, suggestedVariants, VARIANT_LABEL, withCc, type LetterVariant } from "@/lib/letters";
 import { emptyFields, presend } from "@/lib/presend";
 import { pointLabel } from "@/lib/status";
 import { guessTopic, guessUrgent, ownRules, pointSupport, topicBasis, topicByKey, TOPICS, type Support } from "@/lib/topics";
@@ -63,6 +63,25 @@ function AddresseeSelect({ value, onChange }: { value: Addressee; onChange: (a: 
         ))}
       </select>
     </label>
+  );
+}
+
+const CC_ORGANS: Addressee[] = ["admin", "board", "council"];
+
+/** "Do wiadomości": who else in the cooperative gets the letter. */
+function CcSelect({ value, to, disabled, onChange }: { value: Addressee[]; to: Addressee; disabled?: boolean; onChange: (cc: Addressee[]) => void }) {
+  return (
+    <fieldset disabled={disabled}>
+      <legend>Do wiadomości (DW)</legend>
+      <div className="toolbar">
+        {CC_ORGANS.filter((x) => x !== to).map((x) => (
+          <label key={x} className="radio">
+            <input type="checkbox" checked={value.includes(x)} onChange={(e) => onChange(e.target.checked ? [...value, x] : value.filter((y) => y !== x))} />
+            {ADDRESSEE_LABEL[x]}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
@@ -135,6 +154,7 @@ export function NewCase({ db, reload, onClose, onSaved }: { db: Db; reload: () =
   const [urgent, setUrgent] = useState<boolean | null>(null);
   const [addressee, setAddressee] = useState<Addressee | "">("");
   const [authority, setAuthority] = useState("");
+  const [cc, setCc] = useState<Addressee[]>([]);
   const member = db.people.find((p) => p.role === "member");
   const [senderId, setSenderId] = useState(member?.id ?? db.people[0]?.id ?? "");
   const [demands, setDemands] = useState("");
@@ -167,6 +187,7 @@ export function NewCase({ db, reload, onClose, onSaved }: { db: Db; reload: () =
       title: title.trim(),
       category: cat,
       addressee: to,
+      cc: to === "external" ? undefined : cc,
       authority: to === "external" ? authority : undefined,
       senderId: senderId || undefined,
       facts,
@@ -185,7 +206,7 @@ export function NewCase({ db, reload, onClose, onSaved }: { db: Db; reload: () =
     run(async () => {
       const r = await upload<{ case: Case }>(
         "startCase",
-        { ...base, draft: { ...letter, kind: "submitted", addressee: to, authority: to === "external" ? authority : undefined, senderId: senderId || undefined } },
+        { ...base, draft: { ...letter, kind: "submitted", addressee: to, cc: to === "external" ? undefined : cc, authority: to === "external" ? authority : undefined, senderId: senderId || undefined } },
         files,
       );
       onSaved(r.case.id);
@@ -288,6 +309,7 @@ export function NewCase({ db, reload, onClose, onSaved }: { db: Db; reload: () =
               <input type="text" value={authority} placeholder={topic.outside?.name} onChange={(e) => setAuthority(e.target.value)} />
             </label>
           )}
+          {to !== "external" && <CcSelect value={cc} to={to} onChange={setCc} />}
           <label className="field">
             <span>Czego żądam (każde żądanie w osobnej linii)</span>
             <textarea rows={6} value={demands} onChange={(e) => setDemands(e.target.value)} />
@@ -377,6 +399,7 @@ export function Compose({ db, c, today, initial, reload, onClose, onSaved }: { d
   const found = useMemo(() => excusesIn(reply), [reply]);
   const [excuses, setExcuses] = useState<ExcuseKey[]>(() => found.filter((x) => x.saved).map((x) => x.key));
   const [also, setAlso] = useState<number[]>([]);
+  const [cc, setCc] = useState<Addressee[] | undefined>(); // until changed: as in the last letter
   const [own, setOwn] = useState<string | null>(null);
   const { copied, copy } = useCopy();
   const { busy, error, run } = useSubmit();
@@ -397,6 +420,7 @@ export function Compose({ db, c, today, initial, reload, onClose, onSaved }: { d
   const usable = (Object.keys(VARIANT_LABEL) as LetterVariant[]).filter((v) => (v !== "missing" || reply) && (v !== "form" || filingRule(db, c.category)?.template));
   const letter = replyLetter(db, c, today, {
     variant,
+    cc,
     senderId: senderId || undefined,
     points: chosen,
     pointBasis,
@@ -542,6 +566,7 @@ export function Compose({ db, c, today, initial, reload, onClose, onSaved }: { d
           </div>
         ) : null}
       </div>
+      {variant !== "outside" && <CcSelect value={cc ?? letter.cc ?? []} to={letter.addressee ?? "board"} disabled={locked} onChange={setCc} />}
       {member && variant !== "outside" && db.people.find((p) => p.id === senderId)?.role !== "member" && <div className="tone-soon">Takie pismo powinien złożyć członek ({member}). Wybierz go jako nadawcę.</div>}
       <label className="field">
         <span>Treść</span>
@@ -579,9 +604,10 @@ function DraftEditor({ db, c, d, today, onClose, onSaved }: { db: Db; c: Case; d
   const [addressee, setAddressee] = useState<Addressee>(d.addressee ?? "board");
   const [authority, setAuthority] = useState(d.authority ?? "");
   const [senderId, setSenderId] = useState(d.senderId ?? "");
+  const [cc, setCc] = useState<Addressee[]>(d.cc ?? []);
   const [days, setDays] = useState(d.replyDays ? String(d.replyDays) : "");
   const { busy, error, run } = useSubmit();
-  const patch = { title, body, kind, addressee, authority: addressee === "external" ? authority : "", senderId, replyDays: Number(days) > 0 ? Number(days) : 0 };
+  const patch = { title, body, kind, addressee, cc: addressee === "external" ? [] : ccFor(cc, addressee), authority: addressee === "external" ? authority : "", senderId, replyDays: Number(days) > 0 ? Number(days) : 0 };
   const checks = presend(db, c, { ...d, ...patch, replyDays: patch.replyDays || undefined, editedAt: today }, today).filter((x) => x.level !== "ok");
   return (
     <Modal title="Edytuj pismo" onClose={onClose}>
@@ -608,6 +634,16 @@ function DraftEditor({ db, c, d, today, onClose, onSaved }: { db: Db; c: Case; d
           <span>Nazwa organu</span>
           <input type="text" value={authority} onChange={(e) => setAuthority(e.target.value)} />
         </label>
+      )}
+      {addressee !== "external" && (
+        <CcSelect
+          value={cc}
+          to={addressee}
+          onChange={(x) => {
+            setCc(x);
+            setBody((b) => withCc(b, ccFor(x, addressee)));
+          }}
+        />
       )}
       <label className="field">
         <span>Termin podany w piśmie, w dniach (po wysłaniu Cerber będzie go pilnował)</span>

@@ -202,6 +202,8 @@ export interface CaseEvent {
   draftId?: string;
   /** Who my letter is addressed to. */
   addressee?: Addressee;
+  /** Organs of the cooperative that got a copy of my letter. Only the addressee's time to answer runs. */
+  cc?: Addressee[];
   /** The outside body my letter goes to, or the reply comes from ("Wydział Środowiska UM"). Not the cooperative. */
   authority?: string;
   /** An incomplete reply I decided to leave as it is (waiting for a promise, not worth another letter). */
@@ -274,6 +276,8 @@ export interface Draft {
   /** What it becomes on the timeline, and for whom – filled in when it is marked as sent. */
   kind?: EventKind;
   addressee?: Addressee;
+  /** Organs of the cooperative to get a copy; the letter's last line names them. */
+  cc?: Addressee[];
   authority?: string;
   senderId?: string;
   /** To go with the letter (photos of the problem). */
@@ -295,7 +299,6 @@ export interface Case {
   category: Category;
   description?: string;
   stage: Stage;
-  /** A danger to people or property: first on the list. */
   /** A danger to people or property. False: the user said it is not; undefined: nobody decided. */
   urgent?: boolean;
   /** The kind of problem picked in the new-case form (lib/topics.ts). */

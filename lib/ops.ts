@@ -6,6 +6,7 @@
 import { nanoid } from "nanoid";
 import { deadlineFrom, formatLong, isValidDate } from "./dates";
 import { filingRule, replyRule } from "./filing";
+import { ccFor, withCc } from "./letters";
 import { canonRef, splitSections } from "./rules";
 import { TEMPLATE_FIELDS, unknownFields } from "./template";
 import {
@@ -200,6 +201,8 @@ export interface EventInput {
   senderId?: string;
   files?: FileRef[];
   addressee?: Addressee;
+  /** For my letters: organs of the cooperative that got a copy. */
+  cc?: Addressee[];
   /** An outside body: my letter to it, or its reply. */
   authority?: string;
   /**
@@ -244,6 +247,14 @@ export function answerable(c: Case, date: string, authority?: string): Deadline[
   });
 }
 
+const ORGANS: Addressee[] = ["admin", "board", "council", "assembly"];
+
+function checkCc(cc: Addressee[] | undefined, to: Addressee | undefined): Addressee[] | undefined {
+  if (cc?.some((x) => !ORGANS.includes(x))) throw new OpError("Do wiadomości można wskazać tylko organ spółdzielni.");
+  const list = ccFor(cc, to);
+  return list.length ? list : undefined;
+}
+
 export function addEvent(db: Db, caseId: number, input: EventInput): { event: CaseEvent; deadline?: Deadline } {
   const c = getCase(db, caseId);
   checkDate(input.date, "Data zdarzenia");
@@ -266,6 +277,7 @@ export function addEvent(db: Db, caseId: number, input: EventInput): { event: Ca
     authority: input.authority?.trim() || undefined,
   };
   if (OUTGOING_KINDS.includes(input.kind)) event.addressee = event.authority ? "external" : input.addressee || undefined;
+  if (OUTGOING_KINDS.includes(input.kind)) event.cc = checkCc(input.cc, event.addressee);
   if (event.addressee === "external" && !event.authority) throw new OpError("Podaj nazwę organu zewnętrznego.");
   c.events.push(event);
   sortEvents(c);
@@ -343,6 +355,7 @@ export interface EventPatch {
   dateApprox?: boolean;
   senderId?: string | null;
   addressee?: Addressee | null;
+  cc?: Addressee[];
   authority?: string | null;
   accepted?: boolean;
   /** I keep the proof of delivery outside Cerber. */
@@ -384,6 +397,7 @@ function applyEventPatch(db: Db, c: Case, e: CaseEvent, patch: EventPatch) {
     sortEvents(c);
   }
   if (patch.addressee !== undefined) e.addressee = patch.addressee ?? undefined;
+  if (patch.cc !== undefined || patch.addressee !== undefined) e.cc = checkCc(patch.cc ?? e.cc, e.addressee);
   if (patch.authority !== undefined) {
     e.authority = patch.authority?.trim() || undefined;
     for (const d of c.deadlines) if (d.fromEventId === e.id && d.type === "reply") d.authority = e.authority;
@@ -440,6 +454,7 @@ export function shareEvent(db: Db, caseId: number, eventId: string, otherCaseId:
     senderId: e.senderId,
     files: e.files.map((f) => ({ ...f })),
     addressee: e.addressee,
+    cc: e.cc,
     authority: e.authority,
     replyDeadline,
   });
@@ -758,7 +773,7 @@ export function completeCase(db: Db, caseId: number, input: CompleteInput, today
 }
 
 /** What a draft becomes when it is sent. */
-export type DraftMeta = Pick<Draft, "kind" | "addressee" | "authority" | "senderId" | "files" | "replyDays" | "meets" | "also">;
+export type DraftMeta = Pick<Draft, "kind" | "addressee" | "cc" | "authority" | "senderId" | "files" | "replyDays" | "meets" | "also">;
 
 function applyDraftMeta(db: Db, c: Case, d: Draft, m: Partial<Record<keyof DraftMeta, unknown>>) {
   const meta = m as Partial<DraftMeta>;
@@ -769,6 +784,10 @@ function applyDraftMeta(db: Db, c: Case, d: Draft, m: Partial<Record<keyof Draft
   if (meta.authority !== undefined) d.authority = meta.authority?.trim() || undefined;
   if (d.addressee !== undefined && d.addressee !== "external") d.authority = undefined;
   if (d.authority) d.addressee = "external";
+  if (meta.cc !== undefined || (d.cc && meta.addressee !== undefined)) {
+    d.cc = checkCc(meta.cc ?? d.cc, d.addressee);
+    d.body = withCc(d.body, d.cc);
+  }
   if (meta.senderId !== undefined) d.senderId = meta.senderId || undefined;
   if (meta.replyDays !== undefined) {
     if (meta.replyDays && (!Number.isInteger(meta.replyDays) || meta.replyDays < 1)) throw new OpError("Liczba dni musi być dodatnia.");
@@ -865,6 +884,7 @@ export function sendDraft(db: Db, caseId: number, draftId: string, input: Omit<E
     kind,
     title: input.title?.trim() || draft.title,
     addressee: input.addressee ?? draft.addressee,
+    cc: input.cc ?? draft.cc,
     authority,
     senderId: input.senderId ?? draft.senderId,
     files: [...(draft.files ?? []).map((f) => ({ ...f })), ...(input.files ?? [])],
