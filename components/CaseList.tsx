@@ -56,6 +56,7 @@ function Item({ r, today, current, onSelect }: { r: Row; today: string; current:
 export default function CaseList({
   rows,
   today,
+  dataDir,
   selected,
   onSelect,
   onNew,
@@ -63,6 +64,7 @@ export default function CaseList({
 }: {
   rows: Row[];
   today: string;
+  dataDir: string;
   selected: number | null;
   onSelect: (id: number | null) => void;
   onNew: () => void;
@@ -130,7 +132,9 @@ export default function CaseList({
         )}
       </ul>
       <div className="sidebar-foot">
-        <span>Dane lokalne · ~/.cerber</span>
+        <span className="data-dir" title={dataDir}>
+          Dane lokalne · {dataDir}
+        </span>
         {demo.show && (
           <button className="btn small ghost" disabled={demo.busy} onClick={() => demo.run(!demo.has)} title={demo.has ? "Usuwa tylko dane demo" : "Przykładowe sprawy, regulamin i skan do analizy"}>
             <Flask size={16} /> {demo.busy ? "…" : demo.has ? "Usuń demo" : "Wczytaj demo"}

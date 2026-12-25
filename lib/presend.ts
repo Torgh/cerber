@@ -23,6 +23,11 @@ function blanks(body: string): string[] {
 
 const PLACEHOLDER = /\[(?!\d+\])[^\]\n]{3,80}\]/g;
 
+/** What is still blank in a letter: [placeholders] and dotted lines. Such a letter must not go out by e-mail. */
+export function emptyFields(body: string): string[] {
+  return [...new Set([...(body.match(PLACEHOLDER) ?? []), ...blanks(body)])];
+}
+
 export function presend(db: Db, c: Case, d: Draft, today: string): Check[] {
   const out: Check[] = [];
   const add = (level: Check["level"], text: string) => out.push({ level, text });

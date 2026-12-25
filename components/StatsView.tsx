@@ -161,7 +161,7 @@ export default function StatsView({ app }: { app: AppState }) {
           </>
         )}
 
-        <div className="row" style={{ alignItems: "center", marginTop: 8 }}>
+        <div id="setup-people" className="row" style={{ alignItems: "center", marginTop: 8 }}>
           <h2 className="label" style={{ margin: 0, flex: 1 }}>
             Osoby
           </h2>

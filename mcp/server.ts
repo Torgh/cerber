@@ -22,6 +22,7 @@ import * as ops from "../lib/ops";
 import { presend } from "../lib/presend";
 import { reportMarkdown } from "../lib/report";
 import { canonRef, searchRules } from "../lib/rules";
+import { setupItems } from "../lib/setup";
 import { stats } from "../lib/stats";
 import { mutate, readDb, dataDir } from "../lib/server/db";
 import { deleteStored, mimeOf, readStored, storeFromPath } from "../lib/server/files";
@@ -201,6 +202,8 @@ tool("get_overview", "Przegląd: sprawy po terminie, zbliżające się terminy, 
     lines.push(
       `Odpowiedzi spółdzielni: ${st.onTime}/${st.answered} w terminie${st.medianDays !== undefined ? `, mediana ${plDays(st.medianDays)}` : ""}${st.pendingLate ? `, ${st.pendingLate} pism bez odpowiedzi po terminie` : ""} (szczegóły: get_stats).`,
     );
+  // The acts have a line of their own below.
+  const setup = setupItems(db).filter((x) => x.key !== "laws");
   lines.push(
     `Osoby: ${db.people.map((p) => `${personText(db, p)} [${p.id}]`).join("; ") || "brak – gdy pisma wysyła pełnomocnik albo ktoś inny niż członek, dodaj osoby save_person"}.`,
   );
@@ -209,6 +212,7 @@ tool("get_overview", "Przegląd: sprawy po terminie, zbliżające się terminy, 
     `Reguły terminów: ${db.deadlineRules.map((r) => `${CATEGORY_LABEL[r.category]} ${plDays(r.days)} (${r.source})`).join("; ") || "brak"}.`,
     `Odwołania: ${db.organRules.map((r) => [r.reply && `${ADDRESSEE_LABEL[r.organ]} rozpatruje w ${plCount(r.reply)} (${r.reply.source})`, r.appeal && `na odwołanie od decyzji (${ADDRESSEE_LABEL[r.organ]}) jest ${plCount(r.appeal)} (${r.appeal.source})`].filter(Boolean).join("; ")).join("; ") || "brak reguł – sprawdź w statucie i zapisz set_organ_rule"}.`,
     ...(LAWS.every((l) => db.rules.some((r) => r.law?.act === l.act)) ? [] : [`Ustawy do pobrania (import_law): ${LAWS.filter((l) => !db.rules.some((r) => r.law?.act === l.act)).map((l) => `${l.key} = ${l.title}`).join("; ")}.`]),
+    ...(setup.length ? [`Do uzupełnienia w konfiguracji: ${setup.map((x) => x.label).join("; ")} (save_coop, save_person, import_rules, set_deadline_rule, set_organ_rule). Dane zapisz tylko od użytkownika albo z dokumentów.`] : []),
     `Dane: ${dataDir()}`,
   );
   return text(lines.join("\n"));

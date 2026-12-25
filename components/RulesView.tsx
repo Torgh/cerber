@@ -197,11 +197,17 @@ export default function RulesView({ app }: { app: AppState }) {
           </div>
         )}
         <LawsCard app={app} />
-        <DeadlineRules app={app} />
-        <OrganRules app={app} />
+        <div id="setup-deadlines">
+          <DeadlineRules app={app} />
+        </div>
+        <div id="setup-organs">
+          <OrganRules app={app} />
+        </div>
         <FilingRules app={app} />
-        <CoopCard app={app} />
-        <h2 className="label" style={{ margin: "8px 0 0" }}>Dokumenty</h2>
+        <div id="setup-coop">
+          <CoopCard app={app} />
+        </div>
+        <h2 id="setup-docs" className="label" style={{ margin: "8px 0 0" }}>Dokumenty</h2>
         {!docs.length && <p className="muted">Nie wczytano jeszcze żadnego dokumentu. Zacznij od statutu spółdzielni.</p>}
         {docs.map((d) => (
           <div key={d.id} className="card" style={d.supersededBy ? { opacity: 0.6 } : undefined}>

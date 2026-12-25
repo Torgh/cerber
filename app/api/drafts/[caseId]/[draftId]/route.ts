@@ -3,6 +3,7 @@ import { today } from "@/lib/dates";
 import { letterHtml } from "@/lib/letterView";
 import { getCase, getDraft, OpError } from "@/lib/ops";
 import { emailOf, letterEml } from "@/lib/package";
+import { emptyFields } from "@/lib/presend";
 import { readDb } from "@/lib/server/db";
 import { letterDocx } from "@/lib/server/docx";
 import { handle } from "@/lib/server/http";
@@ -17,7 +18,8 @@ const download = (data: Uint8Array | string, type: string, name: string) =>
 
 /**
  * A letter to print, or with ?format: docx = a Word document, pdf = the letter with its attachments in one file,
- * eml = an unsent e-mail with that file.
+ * eml = an unsent e-mail with that file. The last two are ready to send, so a letter with blanks is refused; a
+ * printed page or a Word file can still be filled in by hand.
  */
 export async function GET(req: Request, ctx: { params: Promise<{ caseId: string; draftId: string }> }) {
   return handle(async () => {
@@ -31,6 +33,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ caseId: string;
     const name = d.title.replace(/[^\p{L}\p{N} #-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "pismo";
     if (format === "docx") return download(await letterDocx(d.title, d.body, date), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", `${name}.docx`);
     if (format === "pdf" || format === "eml") {
+      const empty = d.sentAt ? [] : emptyFields(d.body);
+      if (empty.length) throw new OpError(`Pismo ma puste miejsca: ${empty.join(", ")}. Uzupełnij je przed pobraniem.`, 409);
       const pdf = await packagePdf(db, c, d, date);
       if (format === "pdf") return download(pdf, "application/pdf", `${name}.pdf`);
       return download(letterEml({ to: emailOf(db, d), subject: d.title, body: d.body, date, pdf, name: `${name}.pdf` }), "message/rfc822", `${name}.eml`);

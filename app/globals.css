@@ -1569,3 +1569,40 @@ table.stats td.num {
 a.chip {
   text-decoration: none;
 }
+
+/* setup */
+.setup-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.setup-head h2 {
+  margin: 0;
+}
+
+.setup ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.setup li:first-child {
+  border-top: 0;
+}
+
+.data-dir {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

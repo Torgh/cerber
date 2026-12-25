@@ -20,7 +20,7 @@ export async function upload<T = unknown>(op: string, args: unknown, files: File
   return parse(await fetch("/api/upload", { method: "POST", body: form }));
 }
 
-export async function loadState(since?: string): Promise<{ db: Db; today: string } | null> {
+export async function loadState(since?: string): Promise<{ db: Db; today: string; dataDir: string } | null> {
   const res = await fetch(`/api/state${since ? `?since=${encodeURIComponent(since)}` : ""}`, { cache: "no-store" });
   if (res.status === 204) return null;
   return parse(res);

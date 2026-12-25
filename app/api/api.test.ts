@@ -25,7 +25,7 @@ const form = (op: string, args: unknown, files: File[] = []) => {
   for (const x of files) f.append("files", x);
   return new Request(`${ORIGIN}/api/upload`, { method: "POST", headers: { Origin: ORIGIN }, body: f });
 };
-const getState = async () => (await (await state(new Request(`${ORIGIN}/api/state`))).json()) as { db: Db; today: string };
+const getState = async () => (await (await state(new Request(`${ORIGIN}/api/state`))).json()) as { db: Db; today: string; dataDir: string };
 
 describe("API", () => {
   it("creates a case, adds a letter with a scan and serves the file", async () => {
@@ -209,6 +209,16 @@ describe("API", () => {
     const eml = await page("?format=eml");
     expect(eml.headers.get("Content-Disposition")).toContain("Nowy.eml");
     expect(await eml.text()).toContain("X-Unsent: 1");
+
+    // A letter with blanks can be printed and filled in by hand, but not taken as a ready e-mail or PDF.
+    await action(json({ op: "updateDraft", args: { caseId: 1, draftId: id, patch: { body: "[adres i kontakt]\nTreść" } } }));
+    for (const q of ["?format=pdf", "?format=eml"]) {
+      const res = await page(q);
+      expect(res.status).toBe(409);
+      expect(await res.text()).toContain("[adres i kontakt]");
+    }
+    expect((await page()).status).toBe(200);
+    expect((await page("?format=docx")).status).toBe(200);
     expect((await page("", "x")).status).toBe(400);
     expect((await action(json({ op: "completeCase", args: { caseId: 1, input: { topic: "electric" } } }))).status).toBe(200);
     expect((await getState()).db.cases[0].topic).toBe("electric");
