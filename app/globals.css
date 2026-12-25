@@ -548,6 +548,7 @@ label.field :is(input, select, textarea) {
   padding: 10px 20px;
   border-top: 1px solid var(--line);
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
@@ -1641,6 +1642,48 @@ a.chip {
 .steps [aria-current] {
   color: var(--text);
   font-weight: 600;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: calc(100vw - 32px);
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 8px 30px rgb(0 0 0 / 25%);
+}
+
+.data-part {
+  display: grid;
+  gap: 8px;
+}
+
+.data-part :is(h3, p) {
+  margin: 0;
+}
+
+.trash {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trash li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
 }
 
 .setup-head {

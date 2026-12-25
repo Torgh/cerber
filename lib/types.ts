@@ -458,6 +458,32 @@ export interface InboxItem {
   text?: string;
 }
 
+/** Something deleted, with what it takes to put it back exactly where it was. Its files stay on disk until it leaves the trash. */
+export interface TrashItem {
+  id: string;
+  at: string;
+  label: string;
+  kind: "case" | "event" | "draft" | "file" | "inbox";
+  /** The case it was in. */
+  caseId?: number;
+  demo?: boolean;
+  case?: Case;
+  /** Drafts in other cases that were also about the deleted case. */
+  also?: { caseId: number; draftId: string }[];
+  event?: CaseEvent;
+  /** Deadlines the event started, and those it met. */
+  deadlines?: Deadline[];
+  met?: { id: string; doneAt: string }[];
+  /** Drafts sent as the event. */
+  sent?: { id: string; sentAt: string }[];
+  lateReply?: boolean;
+  draft?: Draft;
+  /** The events the file was in, or those sent from the draft. */
+  events?: { caseId: number; eventId: string }[];
+  file?: FileRef;
+  inbox?: InboxItem;
+}
+
 export interface Db {
   version: number;
   updatedAt: string;
@@ -469,9 +495,10 @@ export interface Db {
   organRules: OrganRule[];
   filingRules: FilingRule[];
   inbox: InboxItem[];
+  trash: TrashItem[];
   coop?: Coop;
 }
 
 export function emptyDb(): Db {
-  return { version: 1, updatedAt: new Date(0).toISOString(), nextCaseId: 1, cases: [], rules: [], deadlineRules: [], people: [], organRules: [], filingRules: [], inbox: [] };
+  return { version: 1, updatedAt: new Date(0).toISOString(), nextCaseId: 1, cases: [], rules: [], deadlineRules: [], people: [], organRules: [], filingRules: [], inbox: [], trash: [] };
 }

@@ -272,6 +272,7 @@ export function removeDemo(db: Db): FileRef[] {
   const files: FileRef[] = [];
   for (const c of db.cases.filter((x) => x.demo)) files.push(...c.events.flatMap((e) => e.files), ...c.drafts.flatMap((d) => d.files ?? []));
   for (const r of db.rules.filter((x) => x.demo)) if (r.file) files.push(r.file);
+  files.push(...ops.dropTrash(db, (x) => !!x.demo));
   const gone = new Set(db.cases.filter((c) => c.demo).map((c) => c.id));
   db.cases = db.cases.filter((c) => !c.demo);
   for (const c of db.cases) if (c.related?.some((id) => gone.has(id))) c.related = c.related.filter((id) => !gone.has(id)).length ? c.related.filter((id) => !gone.has(id)) : undefined;
@@ -282,7 +283,8 @@ export function removeDemo(db: Db): FileRef[] {
   db.deadlineRules = db.deadlineRules.filter((r) => !r.demo);
   db.organRules = db.organRules.filter((r) => !r.demo);
   if (db.coop?.demo) db.coop = undefined;
-  db.nextCaseId = db.cases.reduce((m, c) => Math.max(m, c.id), 0) + 1;
+  // A deleted case of my own keeps its number while it can still come back.
+  db.nextCaseId = [...db.cases, ...db.trash.flatMap((x) => x.case ?? [])].reduce((m, c) => Math.max(m, c.id), 0) + 1;
   db.updatedAt = new Date().toISOString();
   return files;
 }

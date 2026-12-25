@@ -55,6 +55,10 @@ function run(db: Db, op: unknown, a: any): unknown {
       return ops.deleteDraft(db, a.caseId, a.draftId);
     case "deleteInbox":
       return ops.deleteInbox(db, a.id);
+    case "restoreTrash":
+      return ops.restoreTrash(db, a.id);
+    case "emptyTrash":
+      return ops.dropTrash(db, () => true);
     case "deleteRules":
       return ops.deleteRules(db, a.id);
     case "setDeadlineRule":
@@ -74,13 +78,14 @@ function run(db: Db, op: unknown, a: any): unknown {
   }
 }
 
-/** Files the operation took out of the data (a linked letter may still use them elsewhere). */
+/** Files the operation took out of the data (the trash or a linked letter may still use them). */
 function released(op: string, result: any): FileRef[] {
   switch (op) {
     case "deleteEvent":
     case "linkEvents":
     case "deleteDraft":
     case "deleteInbox":
+    case "emptyTrash":
       return result as FileRef[];
     case "removeFile":
     case "removeDraftFile":

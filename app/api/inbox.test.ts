@@ -63,7 +63,8 @@ describe("dropped files", () => {
     const [, scan] = (await readDb()).inbox;
     expect(scan).toMatchObject({ kind: "scan", reference: "ZA/5/2026" });
     expect((await remove(scan.id)).status).toBe(200);
-    await expect(readStored(scan.files[0])).rejects.toThrow();
+    expect((await readDb()).trash[0].inbox).toMatchObject({ id: scan.id }); // it can still come back, with its file
+    expect((await readStored(scan.files[0])).byteLength).toBeGreaterThan(0);
     expect((await readDb()).inbox).toHaveLength(1);
   });
 

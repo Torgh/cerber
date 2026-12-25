@@ -263,11 +263,11 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
   const analyzeCommand = `Przeanalizuj odpowiedź spółdzielni w sprawie #${c.id} (Cerber).`;
 
   const removeEvent = async (e: CaseEvent, alsoIn: Case[]) => {
-    if (!confirm(alsoIn.length ? `Usunąć „${e.title}” z tej sprawy? W #${alsoIn.map((o) => o.id).join(", #")} pismo i pliki zostaną.` : `Usunąć zdarzenie „${e.title}” razem z plikami?`)) return;
+    if (!confirm(alsoIn.length ? `Usunąć „${e.title}” z tej sprawy? W #${alsoIn.map((o) => o.id).join(", #")} pismo i pliki zostaną.` : `Usunąć zdarzenie „${e.title}” razem z plikami i terminem, który z niego wynika?`)) return;
     await act("deleteEvent", { eventId: e.id });
   };
   const removeFile = async (e: CaseEvent, f: FileRef, alsoIn: Case[]) => {
-    if (!confirm(`Usunąć plik „${f.name}”?${alsoIn.length ? ` To samo pismo jest w #${alsoIn.map((o) => o.id).join(", #")}, więc zniknie i tam.` : ""}`)) return;
+    if (alsoIn.length && !confirm(`Usunąć plik „${f.name}”? To samo pismo jest w #${alsoIn.map((o) => o.id).join(", #")}, więc zniknie i tam.`)) return;
     await act("removeFile", { eventId: e.id, fileId: f.id });
   };
 
@@ -769,10 +769,12 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
               <button
                 className="btn small danger"
                 onClick={async () => {
-                  if (!confirm(`Usunąć całą sprawę #${c.id} razem ze skanami? Tego nie da się cofnąć.`)) return;
-                  await action("deleteCase", { caseId: c.id });
-                  onBack();
-                  await reload();
+                  if (!confirm(`Usunąć całą sprawę #${c.id} razem ze skanami? Przez 30 dni będzie w koszu.`)) return;
+                  await run(async () => {
+                    await action("deleteCase", { caseId: c.id });
+                    onBack();
+                    await reload();
+                  });
                 }}
               >
                 Usuń

@@ -61,6 +61,7 @@ export default function CaseList({
   waiting,
   onSelect,
   onNew,
+  onData,
   demo,
 }: {
   rows: Row[];
@@ -71,6 +72,8 @@ export default function CaseList({
   waiting: number;
   onSelect: (id: number | null) => void;
   onNew: () => void;
+  /** Opens the backup and the trash. */
+  onData: () => void;
   demo: { show: boolean; has: boolean; busy: boolean; run: (load: boolean) => void };
 }) {
   const [q, setQ] = useState("");
@@ -139,6 +142,9 @@ export default function CaseList({
         <span className="data-dir" title={dataDir}>
           Dane lokalne · {dataDir}
         </span>
+        <button className="btn small ghost" onClick={onData}>
+          Kopia i kosz
+        </button>
         {demo.show && (
           <button className="btn small ghost" disabled={demo.busy} onClick={() => demo.run(!demo.has)} title={demo.has ? "Usuwa tylko dane demo" : "Przykładowe sprawy, regulamin i skan do analizy"}>
             <Flask size={16} /> {demo.busy ? "…" : demo.has ? "Usuń demo" : "Wczytaj demo"}

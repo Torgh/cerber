@@ -48,6 +48,8 @@
 - **Wysyłanie po potwierdzeniu (opcjonalne).** Po wpisaniu konta poczty do `.env.local` projekt ma przycisk *Wyślij e-mailem…*: okno pokazuje odbiorców, treść, załączniki i uwagi kontroli, a pismo wychodzi dopiero po potwierdzeniu, tylko szyfrowanym połączeniem. Trafia od razu na oś czasu z terminem, kopią wiadomości i odpowiedzią serwera poczty. To dowód wysłania, nie doręczenia. Claude nie ma narzędzia do wysyłania.
 - **Ponaglenie samo gotowe.** Dzień po przekroczonym terminie w sprawie czeka projekt ponaglenia, a po zignorowanym ponagleniu projekt skargi do Rady Nadzorczej. Powstaje raz na termin, gdy Cerber jest otwarty lub działa `bun run remind`. Nie powstaje, gdy masz już projekt albo odpowiedź czeka na przeczytanie. Usuniętego projektu Cerber nie tworzy ponownie i żadnego nie wysyła.
 - **Przypomnienia poza aplikacją.** *Terminy do kalendarza* pobiera plik `.ics` z alarmami, a *Codzienne przypomnienie* na ekranie *Na dziś* włącza powiadomienie Windows o wybranej godzinie, także gdy Cerber jest zamknięty: dodaje zadanie do Harmonogramu zadań i usuwa je, gdy je wyłączysz. Przypomina też o rzeczach czekających w skrzynce. To samo ręcznie robi `bun run remind`.
+- **Kosz i „Cofnij”.** Usunięta sprawa, zdarzenie, projekt, plik lub rzecz ze skrzynki trafia na 30 dni do kosza (*Kopia i kosz* pod listą spraw), a zaraz po usunięciu widać *Cofnij*. Przywrócone zdarzenie odzyskuje swoje terminy i pliki.
+- **Kopia zapasowa.** *Pobierz kopię* zapisuje jeden plik `.zip` z danymi i wszystkimi skanami, a *Przywróć z pliku* odtwarza go na tym lub innym komputerze. Wrócić można też do jednej z kopii dziennych. Stan sprzed przywrócenia zawsze zostaje jako osobna kopia.
 - **Demo.** *Wczytaj demo* dodaje fikcyjną spółdzielnię z regulaminem, wyciągiem ze statutu i sześcioma sprawami na każdym etapie, z datami liczonymi od dziś – jedna po terminie z gotowym ponagleniem, jedna z terminem za kilka dni, jedna bez terminu, jedna z wygenerowanym skanem odpowiedzi do analizy (powołuje się na nieistniejący § 9 – Claude powinien to wyłapać), eskalacja do Rady Nadzorczej z gotową analizą i sprawa zamknięta. *Usuń demo* usuwa tylko dane demo. Regulaminy i terminy z demo nie obowiązują w Twoich sprawach.
 - **Jasny lub ciemny.** Przełącznik na dole paska: jak w systemie, jasny, ciemny. Wybór zostaje w przeglądarce i nie miga przy starcie.
 
@@ -109,7 +111,9 @@ Wszystko jest lokalnie, w jednym pliku JSON:
 
 - `~/.cerber/cerber.json` – sprawy, regulaminy, terminy i reguły,
 - `~/.cerber/files/` – skany i dokumenty,
-- `~/.cerber/backups/` – kopia z każdego dnia, w którym coś się zmieniło (ostatnie 30).
+- `~/.cerber/backups/` – kopia z każdego dnia, w którym coś się zmieniło (ostatnie 30), i stan sprzed każdego przywrócenia. Bez skanów.
+
+Usunięte rzeczy i ich pliki zostają na dysku w koszu przez 30 dni albo do jego opróżnienia; w kopiach dziennych ich treść może być dłużej. Pobrana kopia `.zip` nie jest zaszyfrowana.
 
 Inny katalog ustawisz zmienną `CERBER_DATA_DIR` (zobacz `.env.example`). Skany czyta Claude w Twojej sesji – trafiają do niego tylko wtedy, gdy o to poprosisz. Repozytorium zawiera wyłącznie kod. Pobranie ustawy wysyła do api.sejm.gov.pl tylko numer aktu. Plik kalendarza zawiera tytuły spraw: jeśli wgrasz go do kalendarza w chmurze, trafią one tam razem z nim. Pismo wysłane z aplikacji (tylko gdy ustawisz konto poczty) idzie przez Twój serwer SMTP do odbiorców, których potwierdzisz.
 
@@ -139,6 +143,7 @@ app/
   api/laws                     ustawa z API Sejmu
   api/calendar                 otwarte terminy jako .ics
   api/reminders                codzienne przypomnienie: stan, włączenie, wyłączenie
+  api/backup                   kopia .zip z danymi i skanami, przywracanie; /daily: kopie dzienne
   api/demo                     wczytanie / usunięcie danych demo
 proxy.ts                       API tylko dla żądań do 127.0.0.1 / localhost
 components/                    „Na dziś”, lista spraw, widok sprawy, formularze, regulaminy, ikony, motyw
@@ -171,6 +176,7 @@ lib/
   server/msg.ts                e-maile Outlooka (.msg): własny czytnik MS-CFB, bez zależności
   server/eml.ts                zapisane e-maile (.eml), bez zależności
   server/lawFetch.ts, docx.ts  teksty jednolite z API Sejmu; pismo w DOCX
+  server/backup.ts             pełna kopia zapasowa i sprawdzone przywracanie
   server/schedule.ts           codzienne przypomnienie w Harmonogramie zadań Windows
   server/letterPdf.ts          pismo z załącznikami w jednym PDF
   server/demo.ts               „skan” odpowiedzi spółdzielni do demo
