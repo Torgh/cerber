@@ -6,6 +6,7 @@ import { excuseByKey, excuseCaution, excusesIn } from "@/lib/excuses";
 import { bestSender, filingRule, lastReply, memberNeeded } from "@/lib/filing";
 import { LAWS } from "@/lib/laws";
 import { askClaude, caseSupport, ccFor, DAYS_VARIANTS, firstLetter, jointCases, JOINT_VARIANTS, letterBody, replyLetter, suggestedVariants, VARIANT_LABEL, withCc, type LetterVariant } from "@/lib/letters";
+import { ccEmails, draftVersion, emailOf, packagePlan, validEmail } from "@/lib/package";
 import { emptyFields, presend } from "@/lib/presend";
 import { pointLabel } from "@/lib/status";
 import { guessTopic, guessUrgent, ownRules, pointSupport, topicBasis, topicByKey, TOPICS, type Support } from "@/lib/topics";
@@ -27,7 +28,7 @@ import {
   type Person,
   type RulesDoc,
 } from "@/lib/types";
-import { action, downloadLaw, fileUrl, upload } from "./api";
+import { action, downloadLaw, fileUrl, sendLetter, upload } from "./api";
 import { Checks } from "./Checks";
 import { Modal, useSubmit } from "./forms";
 import * as I from "./icons";
@@ -677,6 +678,67 @@ function DraftEditor({ db, c, d, today, onClose, onSaved }: { db: Db; c: Case; d
   );
 }
 
+/** The last look before a letter leaves: who gets it, what is attached, what is still doubtful. Nothing goes out before the click here. */
+function SendForm({ db, c, d, today, from, onClose, onSent }: { db: Db; c: Case; d: Draft; today: string; from: string; onClose: () => void; onSent: () => void }) {
+  const [seen] = useState(d); // the version on the screen is the one that goes out
+  const known = emailOf(db, seen);
+  const cc = ccEmails(db, seen);
+  const [typed, setTyped] = useState("");
+  const [sure, setSure] = useState(false);
+  const { busy, error, run } = useSubmit();
+  const plan = packagePlan(db, c, seen);
+  const files = [...plan.files, ...plan.apart];
+  const checks = presend(db, c, seen, today).filter((x) => x.level !== "ok");
+  const to = known ?? typed.trim();
+  return (
+    <Modal title="Wyślij e-mailem" onClose={onClose}>
+      <dl className="send-info">
+        <dt>Od</dt>
+        <dd>{from}</dd>
+        <dt>Do</dt>
+        <dd>
+          {known ?? <input type="email" aria-label="Adres odbiorcy" placeholder="adres e-mail odbiorcy" value={typed} onChange={(e) => setTyped(e.target.value)} />}
+          {!known && seen.addressee !== "external" && <div className="muted">Adres spółdzielni zapiszesz na stałe w Regulaminach, w danych do nagłówka pism.</div>}
+        </dd>
+        {cc.length > 0 && (
+          <>
+            <dt>DW</dt>
+            <dd>{cc.join(", ")}</dd>
+          </>
+        )}
+        <dt>Temat</dt>
+        <dd>{seen.title}</dd>
+        <dt>Załączniki</dt>
+        <dd>Pismo w PDF{files.length ? `, a w nim lub obok: ${files.map((f) => f.name).join(", ")}` : ""}{plan.chronologies.length ? ", zestawienie przebiegu sprawy" : ""}</dd>
+      </dl>
+      <pre className="send-body">{letterBody(seen.body, today)}</pre>
+      {checks.length > 0 && <Checks items={checks} />}
+      <label className="radio">
+        <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />
+        <span>Pismo i odbiorcy się zgadzają</span>
+      </label>
+      {error && <div className="error">{error}</div>}
+      <div className="actions">
+        <button className="btn" onClick={onClose}>
+          Anuluj
+        </button>
+        <button
+          className="btn primary"
+          disabled={busy || !sure || !validEmail(to)}
+          onClick={() =>
+            run(async () => {
+              await sendLetter({ caseId: c.id, draftId: seen.id, version: draftVersion(seen), to, cc });
+              onSent();
+            })
+          }
+        >
+          <I.Send size={14} /> {busy ? "Wysyłanie…" : "Wyślij teraz"}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 export function DraftItem({
   db,
   c,
@@ -686,6 +748,7 @@ export function DraftItem({
   onToggle,
   copied,
   copy,
+  mailFrom,
   onSent,
   reload,
 }: {
@@ -697,10 +760,12 @@ export function DraftItem({
   onToggle: (open: boolean) => void;
   copied: string | null;
   copy: (text: string) => Promise<void>;
+  mailFrom: string | null;
   onSent: () => void;
   reload: () => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
+  const [sending, setSending] = useState(false);
   const { busy, error, run } = useSubmit();
   const checks = d.sentAt || !open ? [] : presend(db, c, d, today);
   const todo = checks.filter((x) => x.level !== "ok").length;
@@ -753,8 +818,13 @@ export function DraftItem({
         <div className="toolbar" style={{ margin: "10px 0" }}>
           {!d.sentAt && (
             <>
-              <button className="btn small primary" onClick={onSent}>
-                <I.Send size={14} /> Wysłane
+              {mailFrom && !blank && (
+                <button className="btn small primary" onClick={() => setSending(true)}>
+                  <I.Send size={14} /> Wyślij e-mailem…
+                </button>
+              )}
+              <button className={`btn small${mailFrom && !blank ? "" : " primary"}`} onClick={onSent} title="Pismo wysłane poza Cerberem: trafi na oś czasu">
+                {!(mailFrom && !blank) && <I.Send size={14} />} Wysłane
               </button>
               <button className="btn small" onClick={() => setEditing(true)}>
                 Edytuj
@@ -778,7 +848,7 @@ export function DraftItem({
               <a className="btn small" href={`${url}?format=pdf`} title="Pismo i załączniki w jednym pliku; przy skardze także wcześniejsza korespondencja i zestawienie przebiegu sprawy">
                 PDF z załącznikami
               </a>
-              <a className="btn small" href={`${url}?format=eml`} title="Gotowy e-mail z tym plikiem, do otwarcia w programie pocztowym. Cerber niczego nie wysyła.">
+              <a className="btn small" href={`${url}?format=eml`} title="Gotowy e-mail z tym plikiem, do otwarcia w programie pocztowym">
                 E-mail
               </a>
             </>
@@ -822,6 +892,20 @@ export function DraftItem({
           </button>
         </div>
       </details>
+      {sending && mailFrom && (
+        <SendForm
+          db={db}
+          c={c}
+          d={d}
+          today={today}
+          from={mailFrom}
+          onClose={() => setSending(false)}
+          onSent={async () => {
+            setSending(false);
+            await reload();
+          }}
+        />
+      )}
       {editing && (
         <DraftEditor
           db={db}

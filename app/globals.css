@@ -1593,7 +1593,7 @@ a.chip {
   align-items: center;
   gap: 12px;
   padding: 8px 0;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 .setup li:first-child {
@@ -1605,4 +1605,31 @@ a.chip {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* sending a letter */
+.send-info {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0 0 12px;
+}
+
+.send-info dt {
+  color: var(--muted);
+}
+
+.send-info dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.send-body {
+  max-height: 260px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  white-space: pre-wrap;
+  font: inherit;
 }

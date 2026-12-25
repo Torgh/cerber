@@ -7,7 +7,7 @@ import { emptyFields } from "@/lib/presend";
 import { readDb } from "@/lib/server/db";
 import { letterDocx } from "@/lib/server/docx";
 import { handle } from "@/lib/server/http";
-import { packagePdf } from "@/lib/server/letterPdf";
+import { packageFiles } from "@/lib/server/letterPdf";
 
 export const dynamic = "force-dynamic";
 
@@ -35,9 +35,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ caseId: string;
     if (format === "pdf" || format === "eml") {
       const empty = d.sentAt ? [] : emptyFields(d.body);
       if (empty.length) throw new OpError(`Pismo ma puste miejsca: ${empty.join(", ")}. Uzupełnij je przed pobraniem.`, 409);
-      const pdf = await packagePdf(db, c, d, date);
+      const { pdf, apart } = await packageFiles(db, c, d, date);
       if (format === "pdf") return download(pdf, "application/pdf", `${name}.pdf`);
-      return download(letterEml({ to: emailOf(db, d), cc: ccEmails(db, d), subject: d.title, body: d.body, date, pdf, name: `${name}.pdf` }), "message/rfc822", `${name}.eml`);
+      return download(letterEml({ to: emailOf(db, d), cc: ccEmails(db, d), subject: d.title, body: d.body, date, pdf, name: `${name}.pdf`, attachments: apart }), "message/rfc822", `${name}.eml`);
     }
     return new NextResponse(letterHtml(d.title, d.body, date), {
       headers: {

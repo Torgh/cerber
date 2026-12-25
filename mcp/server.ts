@@ -76,7 +76,8 @@ Jak pracować:
 - W pismach powołuj tylko przepisy, które są w bazie (search_rules, import_law). save_draft sprawdza cytowania: popraw
   te, których nie potwierdził. Sprawdza numery, nie sens – sens porównaj sam z treścią przepisu. Bez emoji i bez
   prywatnych uwag użytkownika w treści pisma.
-  Projekty pism zapisuj save_draft – użytkownik sam je wysyła. Gdy powie, że wysłał, zapisz to send_draft.
+  Projekty pism zapisuj save_draft – użytkownik sam je wysyła, pocztą albo przyciskiem „Wyślij e-mailem” w aplikacji
+  (ten sam zapisuje wysłanie). Ty niczego nie wysyłasz. Gdy powie, że wysłał poza Cerberem, zapisz to send_draft.
 - Odpowiedź w terminie, ale niepełna (większość punktów bez odpowiedzi) albo sprawa bez ruchu i bez terminu:
   get_overview pokaże je osobno – zaproponuj ponaglenie o brakujące punkty albo zapytaj, czy zamknąć sprawę.
 - E-maile (.msg, .eml) read_document czyta same: nagłówki (od, do, DW, data wysłania), treść i załączniki.
