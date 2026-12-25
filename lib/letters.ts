@@ -7,6 +7,7 @@
 import { deadlineFrom, formatDate, formatLong, plCount, plDays } from "./dates";
 import { excuseByKey, excuseSupport } from "./excuses";
 import { bestSender, filingRule, lastReply, nextRung, replyRule } from "./filing";
+import { scopedDb } from "./scope";
 import { answeredShare, askTask, caseStatus, formalIssues, promiseMoves } from "./status";
 import { fillTemplate } from "./template";
 import { provisionCite, provisionText, topicBasis, topicByKey, type Support } from "./topics";
@@ -131,6 +132,7 @@ export interface FirstLetter {
 }
 
 export function firstLetter(db: LetterDb, f: FirstLetter): LetterDraft {
+  db = scopedDb(db);
   const template = f.addressee === "external" ? undefined : filingRule(db, f.category)?.template;
   const heading = { defect: "Zgłoszenie usterki", billing: "Reklamacja", documents: "Wniosek", complaint: "Skarga", membership: "Wniosek", other: "Wniosek" }[f.category];
   const cc = ccFor(f.cc, f.addressee);
@@ -190,7 +192,7 @@ export function jointCases(db: Pick<Db, "cases">, c: Case): Case[] {
 /** Provisions Cerber puts into a letter by itself: only for a topic the user has confirmed, and only those in the database. */
 export function caseSupport(db: Pick<Db, "rules">, c: Case): Support[] {
   const topic = topicByKey(c.topic);
-  return topic ? topicBasis(topic, db.rules).support.filter((x) => !x.optional) : [];
+  return topic ? topicBasis(topic, scopedDb(db, c).rules).support.filter((x) => !x.optional) : [];
 }
 
 /** Which letters make sense now, the best one first; none while the answer to my last letter is still due. */
@@ -258,6 +260,7 @@ function history(c: Case, today: string): string[] {
 }
 
 export function replyLetter(db: LetterDb, c: Case, today: string, o: ReplyOptions): LetterDraft {
+  db = scopedDb(db, c);
   const reply = lastReply(c);
   const mine = c.events.findLast((e) => OUTGOING_KINDS.includes(e.kind) && !e.authority);
   const senderId = o.senderId ?? bestSender(db, c);

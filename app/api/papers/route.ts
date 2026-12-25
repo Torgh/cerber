@@ -3,6 +3,7 @@ import { today } from "@/lib/dates";
 import { letterHtml } from "@/lib/letterView";
 import { getCase, OpError } from "@/lib/ops";
 import { attorneyBody } from "@/lib/papers";
+import { scopedDb } from "@/lib/scope";
 import { readDb } from "@/lib/server/db";
 import { letterDocx } from "@/lib/server/docx";
 import { handle } from "@/lib/server/http";
@@ -22,7 +23,8 @@ export async function GET(req: Request) {
     };
     const caseId = q.get("case");
     if (caseId && !/^\d+$/.test(caseId)) throw new OpError("Nieprawidłowy numer sprawy.");
-    const body = attorneyBody(db, { member: person("member"), proxy: person("proxy"), subject: caseId ? getCase(db, Number(caseId)).title : undefined });
+    const c = caseId ? getCase(db, Number(caseId)) : undefined;
+    const body = attorneyBody(scopedDb(db, c), { member: person("member"), proxy: person("proxy"), subject: c?.title });
     if (q.get("format") === "docx")
       return new NextResponse(Buffer.from(await letterDocx("Pełnomocnictwo", body, today())), {
         headers: {

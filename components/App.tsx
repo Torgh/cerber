@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { caseRank, caseStatus } from "@/lib/status";
 import type { StepAction } from "@/lib/nextStep";
 import type { InboxItem, Db } from "@/lib/types";
@@ -48,6 +48,11 @@ export default function App() {
   const [creating, setCreating] = useState<boolean | InboxItem>(false);
   const [demoBusy, setDemoBusy] = useState(false);
   const [theme, cycleTheme] = useTheme();
+  const detail = useRef<HTMLElement>(null);
+  // Another case starts at its top, not where the previous one was left.
+  useEffect(() => {
+    detail.current?.scrollTo(0, 0);
+  }, [selected]);
 
   const reload = useCallback(async () => {
     try {
@@ -202,7 +207,7 @@ export default function App() {
             onNew={() => setCreating(true)}
             demo={{ show: hasDemo || !hasOwn, has: hasDemo, busy: demoBusy, run: runDemo }}
           />
-          <section className="detail">
+          <section className="detail" ref={detail}>
             {error && <div className="error">{error}</div>}
             {unread.length > 0 && <div className="error">Nie udało się odczytać z folderu skrzynki: {unread.join(", ")}.</div>}
             {current ? (

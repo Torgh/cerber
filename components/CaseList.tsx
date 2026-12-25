@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { formatDate, plural } from "@/lib/dates";
-import { fold } from "@/lib/rules";
+import { caseMatches } from "@/lib/search";
 import { ACTION_FLAGS, type CaseStatus } from "@/lib/status";
 import { CATEGORY_LABEL, STAGE_LABEL, type Case } from "@/lib/types";
 import { countdownOf } from "./countdown";
@@ -13,7 +13,7 @@ interface Row {
 }
 
 function group(r: Row): "act" | "open" | "closed" {
-  if (r.c.stage === "closed") return "closed";
+  if (r.c.stage === "closed" && !r.s.flags.includes("late-reply")) return "closed";
   return r.s.flags.some((f) => ACTION_FLAGS.includes(f)) ? "act" : "open";
 }
 
@@ -72,9 +72,9 @@ export default function CaseList({
 }) {
   const [q, setQ] = useState("");
   const [showClosed, setShowClosed] = useState(false);
-  const fq = fold(q.trim());
+  const fq = q.trim();
   const visible = rows.filter(
-    ({ c }) => !fq || fold(`${c.id} ${c.title} ${c.description ?? ""} ${c.events.map((e) => `${e.title} ${e.reference ?? ""}`).join(" ")}`).includes(fq),
+    ({ c }) => !fq || caseMatches(c, q),
   );
   const open = rows.filter((r) => r.c.stage !== "closed");
   const late = open.filter((r) => r.s.flags.includes("overdue") || r.s.flags.includes("my-overdue")).length;

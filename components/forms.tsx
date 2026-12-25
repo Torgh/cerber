@@ -1,10 +1,11 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { deadlineFrom, formatDate, isValidDate, plCount } from "@/lib/dates";
 import { organOf, replyRule } from "@/lib/filing";
 import { inboxEvent } from "@/lib/inbox";
 import { answerable } from "@/lib/ops";
 import { presend } from "@/lib/presend";
+import { scopedDb } from "@/lib/scope";
 import { TOPICS } from "@/lib/topics";
 import { Checks } from "./Checks";
 import {
@@ -42,12 +43,25 @@ import { action, fileUrl, upload } from "./api";
 
 const FOCUSABLE = "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, a[href]";
 
-/** A dialog that keeps the focus inside and asks before Escape or a click beside it throws away typed text. */
+const Dismiss = createContext<() => void>(() => {});
+
+/** "Anuluj" of a dialog: like Escape, it asks before typed text is thrown away. */
+export function CancelButton() {
+  const dismiss = useContext(Dismiss);
+  return (
+    <button type="button" className="btn" onClick={dismiss}>
+      Anuluj
+    </button>
+  );
+}
+
+/** A dialog that keeps the focus inside and asks before Escape, "Anuluj" or a click beside it throws away typed text. */
 export function Modal({
   title,
   onClose,
   onFiles,
   initiallyDirty = false,
+  wide = false,
   children,
 }: {
   title: string;
@@ -55,6 +69,8 @@ export function Modal({
   /** Takes files dropped on the dialog. */
   onFiles?: (files: File[]) => void;
   initiallyDirty?: boolean;
+  /** For reading a letter. */
+  wide?: boolean;
   children: React.ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -103,7 +119,7 @@ export function Modal({
     >
       <div
         ref={box}
-        className="modal"
+        className={`modal${wide ? " wide" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -113,7 +129,7 @@ export function Modal({
         }}
       >
         <h2>{title}</h2>
-        {children}
+        <Dismiss.Provider value={dismiss}>{children}</Dismiss.Provider>
       </div>
     </div>
   );
@@ -212,9 +228,7 @@ export function CaseForm({ c, onClose, onSaved }: { c: Case; onClose: () => void
       </div>
       {error && <div className="error">{error}</div>}
       <div className="actions">
-        <button className="btn" onClick={onClose}>
-          Anuluj
-        </button>
+        <CancelButton />
         <button className="btn primary" disabled={busy || !title.trim()} onClick={save}>
           Zapisz
         </button>
@@ -228,7 +242,7 @@ type DeadlineMode = "rule" | "days" | "date" | "none";
 export function EventForm({
   c,
   event,
-  db,
+  db: all,
   today,
   initialKind,
   draft,
@@ -251,6 +265,7 @@ export function EventForm({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const db = useMemo(() => scopedDb(all, c), [all, c]);
   const [read] = useState(() => (incoming ? inboxEvent(db, incoming, today) : undefined));
   const [kind, setKind] = useState<EventKind>(event?.kind ?? read?.kind ?? initialKind ?? draft?.kind ?? (draft ? "letter" : c.events.length ? "response" : "submitted"));
   const [date, setDate] = useState(event?.date ?? read?.date ?? today);
@@ -306,7 +321,7 @@ export function EventForm({
   const save = () =>
     run(async () => {
       if (event) {
-        await action("updateEvent", { caseId: c.id, eventId: event.id, patch: { date, title, description, method: method || null, reference, ...dates } });
+        await action("updateEvent", { caseId: c.id, eventId: event.id, patch: { kind, date, title, description, method: method || null, reference, ...dates } });
         if (files.length) await upload("attachFiles", { caseId: c.id, eventId: event.id }, files);
       } else {
         const replyDeadline = !outgoing
@@ -364,8 +379,8 @@ export function EventForm({
       <div className="row">
         <label className="field">
           <span>Rodzaj</span>
-          <select value={kind} disabled={!!event} onChange={(e) => setKind(e.target.value as EventKind)}>
-            {(draft ? OUTGOING_KINDS : EVENT_KINDS).map((k) => (
+          <select value={kind} onChange={(e) => setKind(e.target.value as EventKind)}>
+            {(draft || event?.draftId ? OUTGOING_KINDS : EVENT_KINDS).map((k) => (
               <option key={k} value={k}>
                 {EVENT_LABEL[k]}
               </option>
@@ -374,9 +389,12 @@ export function EventForm({
         </label>
         <label className="field">
           <span>{outgoing ? "Data złożenia / doręczenia" : kind === "response" ? "Data otrzymania" : "Data"}</span>
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          <input type="date" value={date} max={outgoing || kind === "response" || kind === "call" ? today : undefined} onChange={(e) => setDate(e.target.value)} />
         </label>
       </div>
+      {event && kind !== event.kind && (outgoing || kind === "response" || OUTGOING_KINDS.includes(event.kind) || event.kind === "response") && (
+        <div className="muted">Po zmianie rodzaju Cerber od nowa ustali terminy związane z tym zdarzeniem.</div>
+      )}
       <label className="field">
         <span>Tytuł</span>
         <input type="text" value={title} placeholder={EVENT_LABEL[kind]} onChange={(e) => setTitle(e.target.value)} />
@@ -481,7 +499,7 @@ export function EventForm({
               {kind === "response" ? (
                 <label className="field">
                   <span>Data na piśmie (gdy inna)</span>
-                  <input type="date" value={letterDate} onChange={(e) => setLetterDate(e.target.value)} />
+                  <input type="date" value={letterDate} max={date} onChange={(e) => setLetterDate(e.target.value)} />
                 </label>
               ) : (
                 <label className="field">
@@ -566,9 +584,7 @@ export function EventForm({
       )}
       {error && <div className="error">{error}</div>}
       <div className="actions">
-        <button className="btn" onClick={onClose}>
-          Anuluj
-        </button>
+        <CancelButton />
         <button className="btn primary" disabled={busy || !validDate} onClick={save}>
           {busy ? "Zapisywanie…" : "Zapisz"}
         </button>
@@ -745,9 +761,7 @@ export function DeadlineForm({
             )}
           </>
         )}
-        <button className="btn" onClick={onClose}>
-          Anuluj
-        </button>
+        <CancelButton />
         <button className="btn primary" disabled={busy || !label.trim() || (!deadline && !computed)} onClick={save}>
           Zapisz
         </button>
@@ -831,9 +845,7 @@ export function PersonForm({ person, people, onClose, onSaved }: { person?: Pers
             Usuń
           </button>
         )}
-        <button className="btn" onClick={onClose}>
-          Anuluj
-        </button>
+        <CancelButton />
         <button className="btn primary" disabled={busy || !name.trim()} onClick={save}>
           Zapisz
         </button>
@@ -872,9 +884,7 @@ export function LinkForm({ c, cases, event, onClose, onSaved }: { c: Case; cases
       </label>
       {error && <div className="error">{error}</div>}
       <div className="actions">
-        <button className="btn" onClick={onClose}>
-          Anuluj
-        </button>
+        <CancelButton />
         <button className="btn primary" disabled={busy || !otherId} onClick={save}>
           {event ? "Dodaj do sprawy" : "Powiąż"}
         </button>

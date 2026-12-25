@@ -2,6 +2,7 @@
 import { daysBetween, plDays } from "./dates";
 import { checkCitations, CITATION_LABEL } from "./citations";
 import { filingRule, memberNeeded, organOf, replyRule } from "./filing";
+import { scopedDb } from "./scope";
 import { ADDRESSEE_LABEL, type Case, type Db, type Draft } from "./types";
 
 export interface Check {
@@ -29,6 +30,7 @@ export function emptyFields(body: string): string[] {
 }
 
 export function presend(db: Db, c: Case, d: Draft, today: string): Check[] {
+  db = scopedDb(db, c);
   const out: Check[] = [];
   const add = (level: Check["level"], text: string) => out.push({ level, text });
 

@@ -3,7 +3,7 @@ import { formatDate, plDays } from "./dates";
 import { answeredShare, askTask, unansweredReply, unproven, type CaseStatus } from "./status";
 import type { LetterVariant } from "./letters";
 import { organOf } from "./filing";
-import { ADDRESSEE_LABEL, OUTGOING_KINDS, type Case, type DeadlineRule, type EventKind } from "./types";
+import { ADDRESSEE_LABEL, OUTGOING_KINDS, type Case, type DeadlineRule, type EventKind, type Stage } from "./types";
 
 export type StepAction = { label: string } & (
   | { type: "ask"; command: string }
@@ -13,6 +13,7 @@ export type StepAction = { label: string } & (
   | { type: "done"; deadlineId: string }
   | { type: "compose"; variant: LetterVariant }
   | { type: "accept"; eventId: string }
+  | { type: "stage"; stage: Stage }
   | { type: "inbox"; itemId: string }
   | { type: "edit-case" }
   | { type: "open-case" }
@@ -33,7 +34,18 @@ export interface Step {
 const ask = (command: string): StepAction => ({ type: "ask", label: "Kopiuj polecenie dla Claude", command });
 
 export function nextStep(c: Case, st: CaseStatus, rule?: DeadlineRule): Step | null {
-  if (c.stage === "closed") return null;
+  if (c.stage === "closed") {
+    const reply = st.flags.includes("late-reply") ? c.events.find((e) => e.id === c.lateReply) : undefined;
+    if (!reply) return null;
+    return {
+      tone: "normal",
+      kicker: "Zamknięta sprawa",
+      title: "Przyszła nowa odpowiedź",
+      text: `„${reply.title}” z ${formatDate(reply.date)} dodano po zamknięciu sprawy. Jeśli coś zmienia, otwórz sprawę ponownie. Wynik ustawisz wtedy od nowa.`,
+      primary: { type: "stage", label: "Otwórz ponownie", stage: "answered" },
+      secondary: { type: "stage", label: "Zostaw zamkniętą", stage: "closed" },
+    };
+  }
   const lateCoop = st.open.find((s) => s.state === "late" && s.deadline.party === "coop" && !s.chased);
   const lateMine = st.open.find((s) => s.state === "late" && s.deadline.party === "me");
   const soonMine = st.open.find((s) => s.state === "soon" && s.deadline.party === "me");

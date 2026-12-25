@@ -4,15 +4,17 @@
  * one…) are the same whichever side makes the change.
  */
 import { nanoid } from "nanoid";
-import { deadlineFrom, formatLong, isValidDate } from "./dates";
+import { addDays, deadlineFrom, formatDate, formatLong, isValidDate, today } from "./dates";
 import { filingRule, replyRule } from "./filing";
 import { inboxEvent, inboxMatches } from "./inbox";
 import { ccFor, replyLetter, withCc, withGroup, type LetterVariant } from "./letters";
 import { nextStep } from "./nextStep";
 import { canonRef, splitSections } from "./rules";
+import { scopedDb } from "./scope";
 import { caseStatus } from "./status";
 import { TEMPLATE_FIELDS, unknownFields } from "./template";
 import {
+  EVENT_KINDS,
   OUTGOING_KINDS,
   type Addressee,
   type Analysis,
@@ -60,6 +62,26 @@ const now = () => new Date().toISOString();
 
 function checkDate(s: string, what: string) {
   if (!isValidDate(s)) throw new OpError(`${what}: nieprawidłowa data "${s}" (RRRR-MM-DD).`);
+  if (s < "1950-01-01" || s > "2100-12-31") throw new OpError(`${what}: ${formatDate(s)} to zapewne pomyłka w roku.`);
+}
+
+/** Things that can be arranged ahead: everything else on the timeline has already happened. */
+const PLANNABLE: EventKind[] = ["visit", "inspection", "note"];
+
+/** A mistyped year would hide a deadline for decades, so a date that cannot be true is refused. */
+function checkEventDates(kind: EventKind, e: { date: string; letterDate?: string | null; registeredDate?: string | null }) {
+  const now = today();
+  checkDate(e.date, "Data zdarzenia");
+  if (e.date > now && !PLANNABLE.includes(kind)) throw new OpError(`Data zdarzenia: ${formatDate(e.date)} jeszcze nie nadeszła.`);
+  if (e.date > addDays(now, 366)) throw new OpError(`Data zdarzenia: ${formatDate(e.date)} to ponad rok od dziś. Sprawdź rok.`);
+  if (e.letterDate) {
+    checkDate(e.letterDate, "Data na piśmie");
+    if (e.letterDate > e.date) throw new OpError(`Data na piśmie (${formatDate(e.letterDate)}) nie może być późniejsza niż ${kind === "response" ? "data otrzymania" : "data pisma"} (${formatDate(e.date)}).`);
+  }
+  if (e.registeredDate) {
+    checkDate(e.registeredDate, "Data rejestracji");
+    if (e.registeredDate > now) throw new OpError(`Data rejestracji: ${formatDate(e.registeredDate)} jeszcze nie nadeszła.`);
+  }
 }
 
 export function getCase(db: Db, id: number): Case {
@@ -132,7 +154,10 @@ export function updateCase(db: Db, id: number, patch: CasePatch): Case {
   }
   if (patch.category !== undefined) c.category = patch.category;
   if (patch.description !== undefined) c.description = patch.description.trim() || undefined;
-  if (patch.stage !== undefined) c.stage = patch.stage;
+  if (patch.stage !== undefined) {
+    c.stage = patch.stage;
+    c.lateReply = undefined; // the user has decided what the reply after closing changes
+  }
   if (patch.urgent !== undefined) c.urgent = patch.urgent; // false is a decision too: it is not proposed again
   if (patch.topic !== undefined) c.topic = patch.topic || undefined;
   if (patch.outcome !== undefined) c.outcome = patch.outcome ?? undefined;
@@ -262,9 +287,7 @@ function checkCc(cc: Addressee[] | undefined, to: Addressee | undefined): Addres
 
 export function addEvent(db: Db, caseId: number, input: EventInput): { event: CaseEvent; deadline?: Deadline } {
   const c = getCase(db, caseId);
-  checkDate(input.date, "Data zdarzenia");
-  if (input.letterDate) checkDate(input.letterDate, "Data na piśmie");
-  if (input.registeredDate) checkDate(input.registeredDate, "Data rejestracji");
+  checkEventDates(input.kind, input);
   checkPerson(db, input.senderId);
   const event: CaseEvent = {
     id: nanoid(10),
@@ -292,7 +315,7 @@ export function addEvent(db: Db, caseId: number, input: EventInput): { event: Ca
     if (c.stage !== "closed") c.stage = input.kind === "appeal" || c.stage === "escalated" ? "escalated" : "waiting";
     let d = input.replyDeadline;
     if (d === undefined) {
-      const rule = replyRule(db, c.category, input.kind, event.addressee);
+      const rule = replyRule(scopedDb(db, c), c.category, input.kind, event.addressee);
       d = rule ? { days: rule.days, months: rule.months, basis: "rules", source: rule.source } : null;
     }
     if (d) {
@@ -329,6 +352,8 @@ export function addEvent(db: Db, caseId: number, input: EventInput): { event: Ca
     const newer = c.events.some((e) => OUTGOING_KINDS.includes(e.kind) && e.date > event.date);
     const interim = input.answers?.length === 0;
     if (c.stage !== "closed" && !waiting && !newer && !interim) c.stage = "answered";
+    // A closed case keeps its outcome, but news in it must not go unnoticed.
+    if (c.stage === "closed" && c.events.at(-1) === event) c.lateReply = event.id;
   }
   touch(db, c);
   return { event, deadline };
@@ -350,6 +375,8 @@ function defaultTitle(kind: EventKind): string {
 
 export interface EventPatch {
   date?: string;
+  /** A wrong kind picked by mistake; its deadlines are set up anew. */
+  kind?: EventKind;
   title?: string;
   description?: string;
   method?: Method | null;
@@ -386,7 +413,8 @@ function moveDeadlines(db: Db, c: Case, e: CaseEvent, date: string) {
     let count = d.count;
     if (!count && d.basis === "rules" && d.type === "reply") {
       // Saved before Cerber kept the count: recognise it by the rule that gave this very date.
-      const r = replyRule(db, c.category, e.kind, e.addressee) ?? db.deadlineRules.find((x) => x.category === c.category);
+      const own = scopedDb(db, c);
+      const r = replyRule(own, c.category, e.kind, e.addressee) ?? own.deadlineRules.find((x) => x.category === c.category);
       if (r && deadlineFrom(e.date, r.days, "months" in r ? r.months : 0) === d.due) count = { days: r.days, ...("months" in r && r.months ? { months: r.months } : {}) };
     }
     if (!count) continue;
@@ -395,7 +423,43 @@ function moveDeadlines(db: Db, c: Case, e: CaseEvent, date: string) {
   }
 }
 
+/**
+ * The event was saved as the wrong kind. What it did to the deadlines is undone and done again as the right one, by the
+ * rules of addEvent; the event itself stays the same one, with its files, analysis and links.
+ */
+function changeKind(db: Db, c: Case, e: CaseEvent, kind: EventKind, patch: EventPatch) {
+  const letter = OUTGOING_KINDS.includes(e.kind);
+  const toLetter = OUTGOING_KINDS.includes(kind);
+  if (!letter && e.kind !== "response" && !toLetter && kind !== "response") {
+    if (e.title === defaultTitle(e.kind)) e.title = defaultTitle(kind);
+    e.kind = kind;
+    return;
+  }
+  const started = c.deadlines.find((d) => d.fromEventId === e.id && d.type === "reply" && d.party === "coop");
+  const stage = c.stage;
+  const newest = c.events.at(-1) === e;
+  reopenDeadlines(c, e.id);
+  c.deadlines = c.deadlines.filter((d) => d !== started);
+  c.events = c.events.filter((x) => x !== e);
+  // A time given by the letter or by hand holds for the corrected letter too; one from the rules depends on its kind.
+  const replyDeadline: EventInput["replyDeadline"] = !letter || started?.basis === "rules" ? undefined : started ? { ...(started.count ?? { due: started.due }), basis: started.basis, source: started.source, label: started.label } : null;
+  const addressee = patch.addressee !== undefined ? (patch.addressee ?? undefined) : e.addressee;
+  const authority = patch.authority !== undefined ? (patch.authority ?? undefined) : e.authority;
+  const { event: fresh, deadline } = addEvent(db, c.id, { ...e, kind, title: e.title === defaultTitle(e.kind) ? undefined : e.title, authority, addressee: toLetter ? addressee : undefined, cc: toLetter ? e.cc : undefined, replyDeadline });
+  if (deadline && started) deadline.id = started.id;
+  for (const d of c.deadlines) {
+    if (d.fromEventId === fresh.id) d.fromEventId = e.id;
+    if (d.doneEventId === fresh.id) d.doneEventId = e.id;
+  }
+  if (c.lateReply === fresh.id) c.lateReply = e.id;
+  Object.assign(e, { kind, title: fresh.title, addressee: fresh.addressee, authority: fresh.authority, cc: fresh.cc });
+  c.events = c.events.map((x) => (x === fresh ? e : x));
+  if (!newest) c.stage = stage;
+  else if (c.stage === "answered" && kind !== "response") c.stage = c.deadlines.some((d) => d.party === "coop" && d.type === "reply" && !d.doneAt && !d.dropped) ? "waiting" : c.stage;
+}
+
 function applyEventPatch(db: Db, c: Case, e: CaseEvent, patch: EventPatch) {
+  if (patch.kind !== undefined && patch.kind !== e.kind) changeKind(db, c, e, patch.kind, patch);
   if (patch.date !== undefined && patch.date !== e.date) {
     moveDeadlines(db, c, e, patch.date);
     e.date = patch.date;
@@ -423,9 +487,12 @@ function applyEventPatch(db: Db, c: Case, e: CaseEvent, patch: EventPatch) {
 export function updateEvent(db: Db, caseId: number, eventId: string, patch: EventPatch): CaseEvent {
   const c = getCase(db, caseId);
   const e = getEvent(c, eventId);
-  if (patch.date !== undefined) checkDate(patch.date, "Data zdarzenia");
-  if (patch.letterDate) checkDate(patch.letterDate, "Data na piśmie");
-  if (patch.registeredDate) checkDate(patch.registeredDate, "Data rejestracji");
+  const kind = patch.kind ?? e.kind;
+  if (!EVENT_KINDS.includes(kind)) throw new OpError("Nieznany rodzaj zdarzenia.");
+  if (e.draftId && !OUTGOING_KINDS.includes(kind)) throw new OpError("To pismo powstało z projektu, więc może być tylko pismem ode mnie.");
+  // Only what changes is checked: an old event with a doubtful date can still be corrected in other ways.
+  const dates = { date: patch.date ?? e.date, letterDate: patch.letterDate !== undefined ? patch.letterDate : e.letterDate, registeredDate: patch.registeredDate !== undefined ? patch.registeredDate : e.registeredDate };
+  if (dates.date !== e.date || (dates.letterDate ?? undefined) !== e.letterDate || (dates.registeredDate ?? undefined) !== e.registeredDate) checkEventDates(kind, dates);
   checkPerson(db, patch.senderId ?? undefined);
   applyEventPatch(db, c, e, patch);
   if (patch.accepted !== undefined) e.accepted = patch.accepted || undefined; // per case, like the analysis
@@ -497,18 +564,22 @@ export function linkEvents(db: Db, caseId: number, eventId: string, otherCaseId:
   return unreferenced(db, replaced);
 }
 
+function reopenDeadlines(c: Case, eventId: string) {
+  for (const d of c.deadlines) {
+    if (d.doneEventId !== eventId) continue;
+    d.doneAt = undefined;
+    d.doneEventId = undefined;
+  }
+}
+
 /** Removes an event, the deadlines it started, and reopens the deadlines it met. Returns its files. */
 export function deleteEvent(db: Db, caseId: number, eventId: string): FileRef[] {
   const c = getCase(db, caseId);
   const e = getEvent(c, eventId);
   c.events = c.events.filter((x) => x.id !== eventId);
   c.deadlines = c.deadlines.filter((d) => d.fromEventId !== eventId);
-  for (const d of c.deadlines) {
-    if (d.doneEventId === eventId) {
-      d.doneAt = undefined;
-      d.doneEventId = undefined;
-    }
-  }
+  reopenDeadlines(c, eventId);
+  if (c.lateReply === eventId) c.lateReply = undefined;
   // The draft it was sent from is unsent again.
   for (const d of c.drafts) {
     if (d.sentEventId === eventId) {
@@ -625,7 +696,10 @@ export function updateDeadline(db: Db, caseId: number, deadlineId: string, patch
   if (patch.basis !== undefined) d.basis = patch.basis;
   if (patch.source !== undefined) d.source = patch.source.trim() || undefined;
   if (patch.doneAt !== undefined) {
-    if (patch.doneAt) checkDate(patch.doneAt, "Data spełnienia");
+    if (patch.doneAt) {
+      checkDate(patch.doneAt, "Data spełnienia");
+      if (patch.doneAt > today()) throw new OpError(`Data spełnienia: ${formatDate(patch.doneAt)} jeszcze nie nadeszła.`);
+    }
     d.doneAt = patch.doneAt ?? undefined;
     if (!patch.doneAt) d.doneEventId = undefined;
   }
@@ -719,7 +793,7 @@ function appealDeadline(db: Db, c: Case, e: CaseEvent): Deadline | undefined {
   const a = e.analysis;
   const signer = a?.formal?.signer;
   if (e.authority || (a?.decision !== "refused" && a?.decision !== "partly") || (signer !== "board" && signer !== "council")) return undefined;
-  const rule = db.organRules.find((r) => r.organ === signer)?.appeal;
+  const rule = scopedDb(db, c).organRules.find((r) => r.organ === signer)?.appeal;
   if (!rule || c.deadlines.some((d) => d.appeal && d.fromEventId === e.id)) return undefined;
   const count = { ...(rule.months ? { months: rule.months } : {}), days: rule.days };
   const d: Deadline = {

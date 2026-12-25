@@ -36,7 +36,8 @@ import { imageForClaude, pdfPageImages, pdfText, type PageImage } from "../lib/s
 import { caseRank, caseStatus, promiseMoves, unproven, type CaseStatus } from "../lib/status";
 import { missingData } from "../lib/complete";
 import { TEMPLATE_FIELDS } from "../lib/template";
-import { guessTopic, guessUrgent, ownRules, pointSupport, topicBasis, topicByKey, TOPICS } from "../lib/topics";
+import { scopedDb } from "../lib/scope";
+import { demandsFor, guessTopic, guessUrgent, ownRules, pointSupport, topicBasis, topicByKey, TOPICS } from "../lib/topics";
 import { ADDRESSEE_LABEL, ADDRESSEES, CATEGORIES, CATEGORY_LABEL, DECISION_LABEL, EVENT_KINDS, EVENT_LABEL, GAP_LABEL, ROLE_LABEL, RULES_KIND_LABEL, SIGNER_LABEL, type Case, type Db, type Draft, type FileRef, type InboxItem } from "../lib/types";
 
 const INSTRUCTIONS = `Cerber pilnuje spraw, które użytkownik (lokator) zgłasza do swojej spółdzielni mieszkaniowej.
@@ -211,6 +212,8 @@ tool("get_overview", "Przegląd: sprawy po terminie, zbliżające się terminy, 
     if (g.length) lines.push(`## ${title}`, ...g.map((r) => `- ${caseLine(r.c, t)}`), "");
   };
   if (db.inbox.length) lines.push("## 📨 Skrzynka (file_inbox albo start_case z inbox_id)", ...db.inbox.map((x) => inboxLine(db, x)), "");
+  const late = db.cases.filter((c) => caseStatus(c, t).flags.includes("late-reply"));
+  if (late.length) lines.push("## Odpowiedź po zamknięciu sprawy (otworzyć: update_case stage=answered, zostawić: stage=closed)", ...late.map((c) => `- ${caseLine(c, t)}`), "");
   const urgent = rows.filter((r) => r.c.urgent);
   if (urgent.length) lines.push("## 🔴 Pilne (zagrożenie)", ...urgent.map((r) => `- ${caseLine(r.c, t)}`), "");
   group("⚠ Po terminie", (s) => s.flags.includes("overdue") || s.flags.includes("my-overdue"));
@@ -435,11 +438,12 @@ tool(
 
 tool(
   "update_event",
-  "Poprawia zdarzenie (data, tytuł, opis, sposób, sygnatura, daty pisma, nadawca). Pismo połączone z innymi sprawami zmienia się we wszystkich. Pusty tekst (\"\") czyści pole.",
+  "Poprawia zdarzenie (rodzaj, data, tytuł, opis, sposób, sygnatura, daty pisma, nadawca). Pismo połączone z innymi sprawami zmienia się we wszystkich. Pusty tekst (\"\") czyści pole.",
   {
     case_id: z.number().int(),
     event_id: z.string(),
     date: date.optional(),
+    kind: z.enum(EVENT_KINDS as [string, ...string[]]).optional().describe("Tylko gdy rodzaj zapisano błędnie; terminy tego zdarzenia zostaną ustalone od nowa"),
     title: z.string().optional(),
     description: z.string().optional(),
     method: z.enum(["in_person", "registered", "email", "epuap", "mailbox", "other"]).optional(),
@@ -814,7 +818,7 @@ tool(
     if (!topic) hints.push(`Sprawa nie ma tematu, więc pismo nie powołuje przepisów. Prawdopodobny: ${guessTopic(c.title, c.description).key} – potwierdź z użytkownikiem i zapisz complete_case.`);
     for (const [i, p] of (reply?.analysis?.points ?? []).entries()) {
       if (p.answered === "yes" || p.basis) continue;
-      const found = pointSupport(db.rules, topic ?? guessTopic(c.title, c.description), p.point);
+      const found = pointSupport(scopedDb(db, c).rules, topic ?? guessTopic(c.title, c.description), p.point);
       if (found.length) hints.push(`Punkt ${i} („${p.point}”), przepisy do oceny: ${found.map((x) => x.cite).join("; ")}.`);
     }
     const heard = excusesIn(reply).filter((x) => !x.saved && !excuses?.includes(x.key as never));
@@ -866,7 +870,7 @@ tool(
     inbox_id: z.string().optional().describe("Rzecz ze skrzynki, od której zaczyna się sprawa: jej pliki trafią do projektu"),
   },
   async (a) => {
-    const before = await readDb();
+    const before = scopedDb(await readDb());
     const topic = topicByKey(a.topic) ?? guessTopic(a.title, a.facts);
     const { support, missing } = topicBasis(topic, before.rules);
     const refs = await storePaths(a.files);
@@ -880,7 +884,7 @@ tool(
         authority: a.authority,
         senderId: a.sender_id ?? before.people.find((p) => p.role === "member")?.id,
         facts: a.facts,
-        demands: a.demands ?? topic.demands,
+        demands: a.demands ?? demandsFor(topic, a.title, a.facts),
         support: support.filter((x) => !x.optional),
         attachments: [...(a.inbox_id ? ops.getInbox(before, a.inbox_id).files : []), ...refs].map((f) => f.name),
       });
@@ -888,7 +892,7 @@ tool(
       const { case: c, draft } = await mutate((db) =>
         start(db, { title: a.title, category: cat, description: a.facts, urgent: a.urgent ?? guessUrgent(topic, a.title, a.facts), topic: topic.key, draft: { ...letter, body: a.body ?? letter.body, group: groupInput(a), files: refs } }),
       );
-      const db = await readDb();
+      const db = scopedDb(await readDb());
       const own = ownRules(db.rules, topic, `${a.title} ${a.facts}`, 4);
       const optional = support.filter((x) => x.optional);
       return text(

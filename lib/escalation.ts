@@ -2,6 +2,7 @@
 import { daysBetween, formatDate, plCount, plDays } from "./dates";
 import { lastReply, nextRung, reachedRung, RUNGS, type Rung } from "./filing";
 import { appealDue, type LetterVariant } from "./letters";
+import { scopedDb } from "./scope";
 import { topicByKey } from "./topics";
 import { ADDRESSEE_LABEL, OUTGOING_KINDS, type Case, type Db } from "./types";
 
@@ -20,6 +21,7 @@ export interface Ladder {
 }
 
 export function ladder(db: Pick<Db, "organRules">, c: Case, today: string): Ladder {
+  db = scopedDb(db, c);
   const mine = c.events.filter((e) => OUTGOING_KINDS.includes(e.kind) && !e.authority);
   const reply = lastReply(c);
   const signer = reply?.analysis?.formal?.signer;
