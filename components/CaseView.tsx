@@ -35,7 +35,8 @@ import { CaseLink } from "./CaseLink";
 import { CompleteForm } from "./CompleteForm";
 import { countdownOf, deadlineStart } from "./countdown";
 import { CaseForm, DeadlineForm, EventForm, LinkForm, useSubmit } from "./forms";
-import { Compose, DraftItem } from "./letters";
+import { DraftView, draftState } from "./DraftView";
+import { Compose } from "./letters";
 import * as I from "./icons";
 import { Menu } from "./Menu";
 import { RecordForm, RecordsPanel, type RecordDialog } from "./records";
@@ -215,8 +216,6 @@ function stepDialog(a: StepAction | undefined, c: Case, inbox: InboxItem[]): Dia
   return undefined;
 }
 
-const scrollToDraft = (id: string) => setTimeout(() => document.getElementById(`draft-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
-
 /** `start` is a step begun on another screen; it opens with the case. */
 export default function CaseView({ app, c, start, onStarted, onBack }: { app: AppState; c: Case; start?: StepAction; onStarted: () => void; onBack: () => void }) {
   const { db, today, reload } = app;
@@ -227,7 +226,6 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
   const [openDraft, setOpenDraft] = useState<string | null>(start?.type === "open-draft" ? start.draftId : null);
   useEffect(() => {
     if (!start) return;
-    if (start.type === "open-draft") scrollToDraft(start.draftId);
     onStarted(); // once: coming back to the case later must not open the form again
   }, [start, onStarted]);
   const st: CaseStatus = caseStatus(c, today);
@@ -244,15 +242,12 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
     setDialog(null);
     await reload();
   };
-  const showDraft = (id: string) => {
-    setOpenDraft(id);
-    scrollToDraft(id);
-  };
+  const shown = c.drafts.find((d) => d.id === openDraft);
 
   const step = nextStep(c, st, rule);
   const runStep = (a: StepAction) => {
     if (a.type === "ask") void copy(a.command);
-    else if (a.type === "open-draft") showDraft(a.draftId);
+    else if (a.type === "open-draft") setOpenDraft(a.draftId);
     else if (a.type === "done") void act("updateDeadline", { deadlineId: a.deadlineId, patch: { doneAt: today } });
     else if (a.type === "accept") void act("updateEvent", { eventId: a.eventId, patch: { accepted: true } });
     else if (a.type === "stage") void act("updateCase", { patch: { stage: a.stage } });
@@ -391,7 +386,7 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
             {metChips.length > 0 && <div style={{ marginTop: 8, display: "flex", gap: 6, flexWrap: "wrap" }}>{metChips}</div>}
             {e.draftId && c.drafts.some((d) => d.id === e.draftId) && (
               <div className="sub">
-                <button className="btn link" onClick={() => showDraft(e.draftId!)}>
+                <button className="btn link" onClick={() => setOpenDraft(e.draftId!)}>
                   Treść pisma: projekt „{c.drafts.find((d) => d.id === e.draftId)!.title}”
                 </button>
               </div>
@@ -467,6 +462,55 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
   const route = ladder(db, c, today);
   const formalCount = c.events.filter((e) => formalIssues(e.analysis).length).length;
   const lastEvent = c.events[c.events.length - 1];
+
+  const dialogs = (
+    <>
+      {dialog?.kind === "case" && <CaseForm c={c} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
+      {dialog?.kind === "complete" && <CompleteForm c={c} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
+      {dialog?.kind === "record" && <RecordForm kind={dialog.record} c={c} today={today} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
+      {dialog?.kind === "assess" && <AssessForm c={c} e={dialog.event} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
+      {dialog?.kind === "event" && (
+        <EventForm
+          c={c}
+          event={dialog.event}
+          db={db}
+          initialKind={dialog.initialKind}
+          draft={dialog.draft}
+          initialFiles={dialog.files}
+          incoming={dialog.incoming}
+          today={today}
+          onClose={() => setDialog(null)}
+          onSaved={async () => {
+            if (dialog.draft) setOpenDraft(null); // sent: back to the timeline, where it is now
+            await closeAndReload();
+          }}
+        />
+      )}
+      {dialog?.kind === "deadline" && <DeadlineForm c={c} deadline={dialog.deadline} today={today} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
+      {dialog?.kind === "compose" && (
+        <Compose
+          db={db}
+          c={c}
+          today={today}
+          initial={dialog.variant}
+          reload={reload}
+          onClose={() => setDialog(null)}
+          onSaved={async (id) => {
+            await closeAndReload();
+            setOpenDraft(id);
+          }}
+        />
+      )}
+      {dialog?.kind === "link" && <LinkForm c={c} cases={db.cases} event={dialog.event} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
+    </>
+  );
+  if (shown)
+    return (
+      <div className="detail-inner">
+        <DraftView key={shown.id} db={db} c={c} d={shown} today={today} copied={copied} copy={copy} mailFrom={app.mailFrom} onBack={() => setOpenDraft(null)} onSent={() => setDialog({ kind: "event", draft: shown })} reload={reload} />
+        {dialogs}
+      </div>
+    );
 
   return (
     <div
@@ -696,22 +740,11 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
               </div>
               <div style={{ marginTop: 6 }}>
                 {[...c.drafts].reverse().map((d) => (
-                  <DraftItem
-                    key={d.id}
-                    db={db}
-                    c={c}
-                    d={d}
-                    today={today}
-                    open={openDraft === d.id}
-                    onToggle={(isOpen) => {
-                      if (isOpen !== (openDraft === d.id)) setOpenDraft(isOpen ? d.id : null);
-                    }}
-                    copied={copied}
-                    copy={copy}
-                    mailFrom={app.mailFrom}
-                    onSent={() => setDialog({ kind: "event", draft: d })}
-                    reload={reload}
-                  />
+                  <button key={d.id} className="dl-row" onClick={() => setOpenDraft(d.id)}>
+                    <strong>{d.title}</strong>
+                    <I.Chevron size={16} />
+                    <span className={`src${d.sentAt ? "" : " tone-soon"}`}>{draftState(d)}</span>
+                  </button>
                 ))}
               </div>
             </div>
@@ -791,40 +824,7 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
         </aside>
       </div>
 
-      {dialog?.kind === "case" && <CaseForm c={c} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
-      {dialog?.kind === "complete" && <CompleteForm c={c} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
-      {dialog?.kind === "record" && <RecordForm kind={dialog.record} c={c} today={today} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
-      {dialog?.kind === "assess" && <AssessForm c={c} e={dialog.event} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
-      {dialog?.kind === "event" && (
-        <EventForm
-          c={c}
-          event={dialog.event}
-          db={db}
-          initialKind={dialog.initialKind}
-          draft={dialog.draft}
-          initialFiles={dialog.files}
-          incoming={dialog.incoming}
-          today={today}
-          onClose={() => setDialog(null)}
-          onSaved={closeAndReload}
-        />
-      )}
-      {dialog?.kind === "deadline" && <DeadlineForm c={c} deadline={dialog.deadline} today={today} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
-      {dialog?.kind === "compose" && (
-        <Compose
-          db={db}
-          c={c}
-          today={today}
-          initial={dialog.variant}
-          reload={reload}
-          onClose={() => setDialog(null)}
-          onSaved={async (id) => {
-            await closeAndReload();
-            showDraft(id);
-          }}
-        />
-      )}
-      {dialog?.kind === "link" && <LinkForm c={c} cases={db.cases} event={dialog.event} onClose={() => setDialog(null)} onSaved={closeAndReload} />}
+      {dialogs}
     </div>
   );
 }

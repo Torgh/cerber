@@ -1,13 +1,12 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
 import { checkCitations, CITATION_LABEL } from "@/lib/citations";
-import { formatDate, plural, today as todayIso } from "@/lib/dates";
 import { excuseByKey, excuseCaution, excusesIn } from "@/lib/excuses";
 import { bestSender, filingRule, lastReply, memberNeeded } from "@/lib/filing";
 import { LAWS } from "@/lib/laws";
 import { askClaude, caseSupport, ccFor, DAYS_VARIANTS, firstLetter, jointCases, JOINT_VARIANTS, letterBody, replyLetter, suggestedVariants, VARIANT_LABEL, withCc, withGroup, type LetterVariant } from "@/lib/letters";
 import { ccEmails, draftVersion, emailOf, packagePlan, validEmail } from "@/lib/package";
-import { emptyFields, presend } from "@/lib/presend";
+import { presend } from "@/lib/presend";
 import { scopedDb } from "@/lib/scope";
 import { pointLabel } from "@/lib/status";
 import { demandsFor, guessTopic, guessUrgent, ownRules, pointSupport, topicBasis, topicByKey, TOPICS, type Support } from "@/lib/topics";
@@ -641,7 +640,7 @@ export function Compose({ db: all, c, today, initial, reload, onClose, onSaved }
   );
 }
 
-function DraftEditor({ db, c, d, today, onClose, onSaved }: { db: Db; c: Case; d: Draft; today: string; onClose: () => void; onSaved: () => void }) {
+export function DraftEditor({ db, c, d, today, onClose, onSaved }: { db: Db; c: Case; d: Draft; today: string; onClose: () => void; onSaved: () => void }) {
   const [title, setTitle] = useState(d.title);
   const [body, setBody] = useState(d.body);
   const [kind, setKind] = useState<EventKind>(d.kind ?? "letter");
@@ -728,7 +727,7 @@ function DraftEditor({ db, c, d, today, onClose, onSaved }: { db: Db; c: Case; d
 }
 
 /** The last look before a letter leaves: who gets it, what is attached, what is still doubtful. Nothing goes out before the click here. */
-function SendForm({ db, c, d, today, from, onClose, onSent }: { db: Db; c: Case; d: Draft; today: string; from: string; onClose: () => void; onSent: () => void }) {
+export function SendForm({ db, c, d, today, from, onClose, onSent }: { db: Db; c: Case; d: Draft; today: string; from: string; onClose: () => void; onSent: () => void }) {
   const [seen] = useState(d); // the version on the screen is the one that goes out
   const known = emailOf(db, seen);
   const cc = ccEmails(db, seen);
@@ -783,212 +782,5 @@ function SendForm({ db, c, d, today, from, onClose, onSent }: { db: Db; c: Case;
         </button>
       </div>
     </Modal>
-  );
-}
-
-export function DraftItem({
-  db,
-  c,
-  d,
-  today,
-  open,
-  onToggle,
-  copied,
-  copy,
-  mailFrom,
-  onSent,
-  reload,
-}: {
-  db: Db;
-  c: Case;
-  d: Draft;
-  today: string;
-  open: boolean;
-  onToggle: (open: boolean) => void;
-  copied: string | null;
-  copy: (text: string) => Promise<void>;
-  mailFrom: string | null;
-  onSent: () => void;
-  reload: () => Promise<void>;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [reading, setReading] = useState(false);
-  const { busy, error, run } = useSubmit();
-  const checks = d.sentAt || !open ? [] : presend(db, c, d, today);
-  const todo = checks.filter((x) => x.level !== "ok").length;
-  const body = letterBody(d.body, d.sentAt ?? todayIso());
-  const url = `/api/drafts/${c.id}/${d.id}`;
-  const blank = !d.sentAt && emptyFields(d.body).length > 0;
-  return (
-    <>
-      <details id={`draft-${d.id}`} className="draft" open={open} onToggle={(e) => onToggle((e.currentTarget as HTMLDetailsElement).open)}>
-        <summary>
-          <strong style={{ flex: 1 }}>{d.title}</strong>
-          <span className={d.sentAt ? "muted" : "tone-soon"} style={{ fontSize: 12 }}>
-            {d.sentAt ? `wysłany ${formatDate(d.sentAt)}` : `${formatDate(d.at.slice(0, 10))} · ${d.auto && !d.editedAt ? "przygotowany przez Cerbera, sprawdź" : "do wysłania"}`}
-          </span>
-        </summary>
-        <pre>{body}</pre>
-        {!!d.also?.length && <div className="muted">Dotyczy też spraw: {d.also.map((id) => `#${id}`).join(", ")}. Po wysłaniu pismo trafi także tam.</div>}
-        {!!d.files?.length && (
-          <div className="files">
-            {d.files.map((f) => (
-              <span key={f.id} className="file">
-                <a href={fileUrl(f.id)} target="_blank" rel="noreferrer">
-                  <I.Clip size={14} /> {f.name}
-                </a>
-                {!d.sentAt && (
-                  <button
-                    className="file-x"
-                    aria-label={`Usuń ${f.name}`}
-                    onClick={() =>
-                      run(async () => {
-                        await action("removeDraftFile", { caseId: c.id, draftId: d.id, fileId: f.id });
-                        await reload();
-                      })
-                    }
-                  >
-                    ✕
-                  </button>
-                )}
-              </span>
-            ))}
-          </div>
-        )}
-        {checks.length > 0 && (
-          <details className="more" open={todo > 0}>
-            <summary>{todo ? `Do sprawdzenia przed wysłaniem: ${todo} ${plural(todo, "rzecz", "rzeczy", "rzeczy")}` : "Sprawdzone, można wysłać"}</summary>
-            <Checks items={checks} />
-          </details>
-        )}
-        {error && <div className="error">{error}</div>}
-        <div className="toolbar" style={{ margin: "10px 0" }}>
-          {!d.sentAt && (
-            <>
-              {mailFrom && !blank && (
-                <button className="btn small primary" onClick={() => setSending(true)}>
-                  <I.Send size={14} /> Wyślij e-mailem…
-                </button>
-              )}
-              <button className={`btn small${mailFrom && !blank ? "" : " primary"}`} onClick={onSent} title="Pismo wysłane poza Cerberem: trafi na oś czasu">
-                {!(mailFrom && !blank) && <I.Send size={14} />} Wysłane
-              </button>
-              <button className="btn small" onClick={() => setEditing(true)}>
-                Edytuj
-              </button>
-            </>
-          )}
-          <button className="btn small" onClick={() => setReading(true)}>
-            Czytaj
-          </button>
-          {!d.sentAt && (
-            <label className="btn small file-pick">
-              + Plik
-              <input
-                type="file"
-                multiple
-                disabled={busy}
-                onChange={(e) => {
-                  const files = [...(e.target.files ?? [])];
-                  e.target.value = "";
-                  if (files.length)
-                    void run(async () => {
-                      await upload("attachDraftFiles", { caseId: c.id, draftId: d.id }, files);
-                      await reload();
-                    });
-                }}
-              />
-            </label>
-          )}
-        </div>
-        <details className="more">
-          <summary>Druk, PDF i inne</summary>
-          <div className="toolbar" style={{ margin: "6px 0 10px" }}>
-            <a className="btn small" href={url} target="_blank" rel="noreferrer" title="Samo pismo, strona do druku">
-              Drukuj
-            </a>
-            {d.group && (
-              <a className="btn small" href={`${url}?format=signatures`} target="_blank" rel="noreferrer" title="Arkusz do druku, na podpisy sąsiadów">
-                Lista podpisów
-              </a>
-            )}
-            {blank ? (
-              <>
-                <button className="btn small" disabled title="Najpierw uzupełnij puste miejsca">
-                  PDF z załącznikami
-                </button>
-                <button className="btn small" disabled title="Najpierw uzupełnij puste miejsca">
-                  E-mail
-                </button>
-              </>
-            ) : (
-              <>
-                <a className="btn small" href={`${url}?format=pdf`} title="Pismo i załączniki w jednym pliku; przy skardze także wcześniejsza korespondencja i zestawienie przebiegu sprawy">
-                  PDF z załącznikami
-                </a>
-                <a className="btn small" href={`${url}?format=eml`} title="Gotowy e-mail z tym plikiem, do otwarcia w programie pocztowym">
-                  E-mail
-                </a>
-              </>
-            )}
-            <a className="btn small" href={`${url}?format=docx`}>
-              DOCX
-            </a>
-            <button className="btn small" onClick={() => copy(body)}>
-              <I.Copy size={14} /> {copied === body ? "Skopiowano" : "Kopiuj"}
-            </button>
-            <button
-              className="btn small danger"
-              onClick={() =>
-                run(async () => {
-                  await action("deleteDraft", { caseId: c.id, draftId: d.id });
-                  await reload();
-                })
-              }
-            >
-              Usuń
-            </button>
-          </div>
-        </details>
-      </details>
-      {reading && (
-        <Modal title={d.title} onClose={() => setReading(false)} wide>
-          <pre className="reader">{body}</pre>
-          <div className="actions">
-            <button className="btn" onClick={() => setReading(false)}>
-              Zamknij
-            </button>
-          </div>
-        </Modal>
-      )}
-      {sending && mailFrom && (
-        <SendForm
-          db={db}
-          c={c}
-          d={d}
-          today={today}
-          from={mailFrom}
-          onClose={() => setSending(false)}
-          onSent={async () => {
-            setSending(false);
-            await reload();
-          }}
-        />
-      )}
-      {editing && (
-        <DraftEditor
-          db={db}
-          c={c}
-          d={d}
-          today={today}
-          onClose={() => setEditing(false)}
-          onSaved={async () => {
-            setEditing(false);
-            await reload();
-          }}
-        />
-      )}
-    </>
   );
 }

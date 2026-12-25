@@ -63,7 +63,7 @@ export function nextStep(c: Case, st: CaseStatus, rule?: DeadlineRule): Step | n
       title: unsent ? "Wyślij projekt pisma" : again ? "Skarga do Rady Nadzorczej" : "Wyślij ponaglenie",
       text: `${authority ?? "Spółdzielnia"}: termin minął ${formatDate(due)}${source ? ` (${source})` : ""}. ${unsent ? `${unsent.auto ? "Cerber przygotował projekt" : "Projekt"} „${unsent.title}”${unsent.auto ? ". Sprawdź go i wyślij." : " czeka na wysłanie."}` : again ? "Ponaglenie zostało bez odpowiedzi." : "Cerber przygotuje projekt ponaglenia."}`,
       primary: unsent ? { type: "open-draft", label: "Otwórz projekt", draftId: unsent.id } : { type: "compose", label: again ? "Przygotuj skargę" : "Przygotuj ponaglenie", variant: again ? "council" : "reminder" },
-      secondary: { type: "event", label: "Wysłane", kind: unsent?.kind ?? (again ? "appeal" : "reminder"), draftId: unsent?.id },
+      secondary: { type: "event", label: "Oznacz jako wysłane", kind: unsent?.kind ?? (again ? "appeal" : "reminder"), draftId: unsent?.id },
     };
   }
   const mine = lateMine ?? soonMine;
@@ -124,7 +124,7 @@ export function nextStep(c: Case, st: CaseStatus, rule?: DeadlineRule): Step | n
       title: "Sprawdź, czy pismo jest jeszcze potrzebne",
       text: `„${unsent.title}” Cerber przygotował po przekroczonym terminie, który jest już załatwiony. Popraw projekt albo go usuń.`,
       primary: { type: "open-draft", label: "Otwórz projekt", draftId: unsent.id },
-      secondary: { type: "event", label: "Wysłane", draftId: unsent.id },
+      secondary: { type: "event", label: "Oznacz jako wysłane", draftId: unsent.id },
     };
   if (unsent)
     return {
@@ -133,7 +133,7 @@ export function nextStep(c: Case, st: CaseStatus, rule?: DeadlineRule): Step | n
       title: "Wyślij projekt pisma",
       text: `„${unsent.title}” (${formatDate(unsent.at.slice(0, 10))}). Gdy go złożysz lub wyślesz, zaznacz to – pismo trafi na oś czasu z terminem odpowiedzi.`,
       primary: { type: "open-draft", label: "Otwórz projekt", draftId: unsent.id },
-      secondary: { type: "event", label: "Wysłane", draftId: unsent.id },
+      secondary: { type: "event", label: "Oznacz jako wysłane", draftId: unsent.id },
     };
   if (st.flags.includes("incomplete")) {
     const reply = unansweredReply(c)!;
