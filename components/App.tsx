@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { parseHash, toHash, type Route } from "@/lib/route";
 import { caseRank, caseStatus } from "@/lib/status";
-import type { StepAction } from "@/lib/nextStep";
+import { needsAction, type StepAction } from "@/lib/nextStep";
 import type { InboxItem, Db, TrashItem } from "@/lib/types";
 import { action, demo, loadState, routine } from "./api";
 import CaseList from "./CaseList";
@@ -31,11 +32,6 @@ export interface AppState {
   openTab: (tab: "rules" | "stats", section: string) => void;
 }
 
-function hashCase(): number | null {
-  const m = /^#sprawa-(\d+)$/.exec(window.location.hash);
-  return m ? Number(m[1]) : null;
-}
-
 /** How long "Cofnij" stays after something was deleted. */
 const UNDO_MS = 12_000;
 
@@ -48,16 +44,17 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   /** Files in the watched folder that could not be read. */
   const [unread, setUnread] = useState<string[]>([]);
-  const [tab, setTab] = useState<"cases" | "rules" | "stats">("cases");
-  const [selected, setSelected] = useState<number | null>(null);
+  const [route, setRoute] = useState<Route>({ tab: "cases" });
+  const { tab, list } = route;
+  const selected = route.caseId ?? null;
+  /** The case to come back to from another tab. */
+  const lastCases = useRef<Route>({ tab: "cases" });
   const [creating, setCreating] = useState<boolean | InboxItem>(false);
   const [starting, setStarting] = useState(false);
   const [showData, setShowData] = useState(false);
   /** What was just deleted, here or by Claude. */
   const [undo, setUndo] = useState<TrashItem | null>(null);
   const lastDeleted = useRef<string | null>(null);
-  /** On a phone: the list instead of "Na dziś". */
-  const [list, setList] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
   const [theme, cycleTheme] = useTheme();
   const detail = useRef<HTMLElement>(null);
@@ -127,9 +124,9 @@ export default function App() {
 
   useEffect(() => {
     const sync = () => {
-      const id = hashCase();
-      setSelected(id);
-      if (id) setTab("cases");
+      const r = parseHash(window.location.hash);
+      if (r.tab === "cases") lastCases.current = r;
+      setRoute(r);
     };
     sync();
     window.addEventListener("hashchange", sync);
@@ -149,11 +146,13 @@ export default function App() {
     };
   }, []);
 
-  const select = (id: number | null) => {
-    window.location.hash = id ? `sprawa-${id}` : "";
-    setSelected(id);
-    setList(false);
+  // Set at once, not only when the browser reports the new address, so that two steps do not show two screens.
+  const go = (r: Route) => {
+    window.location.hash = toHash(r);
+    if (r.tab === "cases") lastCases.current = r;
+    setRoute(r);
   };
+  const select = (id: number | null) => go({ tab: "cases", caseId: id ?? undefined });
 
   const rows = useMemo(() => {
     if (!state) return [];
@@ -168,7 +167,6 @@ export default function App() {
     try {
       const r = await demo(load);
       await reload();
-      setTab("cases");
       select(load ? (r.first ?? null) : null);
     } catch (e) {
       setError((e as Error).message);
@@ -177,14 +175,21 @@ export default function App() {
     }
   };
 
+  const caseTitle = state?.db.cases.find((c) => c.id === selected)?.title;
+  const screen = tab === "rules" ? "Regulaminy" : tab === "stats" ? "Zestawienie" : caseTitle ? `#${selected} ${caseTitle}` : "Na dziś";
+  const ready = !!state; // the page sets its own title while it loads
+  useEffect(() => {
+    if (ready) document.title = `${screen} · Cerber`;
+  }, [screen, ready]);
+
   if (!state) return <div className="empty">{error ? <p className="error">{error}</p> : "Ładowanie…"}</div>;
   const openCase: AppState["openCase"] = (id, step) => {
-    setTab("cases");
-    setStart(step ? { id, step } : null);
-    select(id);
+    const draftId = step?.type === "open-draft" ? step.draftId : undefined;
+    setStart(step && !draftId ? { id, step } : null);
+    go({ tab: "cases", caseId: id, draftId });
   };
   const openTab: AppState["openTab"] = (to, section) => {
-    setTab(to);
+    go({ tab: to });
     setTimeout(() => {
       const el = document.getElementById(section);
       const box = el?.querySelector("details");
@@ -196,26 +201,23 @@ export default function App() {
   const current = state.db.cases.find((c) => c.id === selected);
   const hasDemo = state.db.cases.some((c) => c.demo) || state.db.rules.some((r) => r.demo);
   const hasOwn = state.db.cases.some((c) => !c.demo);
-  const overdue = rows.filter((r) => r.s.flags.includes("overdue") || r.s.flags.includes("my-overdue")).length;
+  const todo = rows.filter((r) => needsAction(r.c, r.s)).length;
 
   return (
     <div className="shell">
       <nav className="rail" aria-label="Główna">
         {/* eslint-disable-next-line @next/next/no-img-element -- a static SVG, nothing to optimise */}
         <img className="logo" src="/icon-small.svg" width={34} height={34} alt="Cerber" />
-        <button className="rail-btn" aria-label="Sprawy" title="Sprawy" aria-current={tab === "cases" ? "page" : undefined} onClick={() => {
-            setTab("cases");
-            setList(true);
-          }}>
+        <button className="rail-btn" aria-label={todo ? `Sprawy, wymaga działania: ${todo}` : "Sprawy"} title={todo ? `Wymaga działania: ${todo}` : "Sprawy"} aria-current={tab === "cases" ? "page" : undefined} onClick={() => go(tab === "cases" ? { tab, list: true } : lastCases.current)}>
           <List />
           <span>Sprawy</span>
-          {overdue > 0 && <span className="badge">{overdue}</span>}
+          {todo > 0 && <span className="badge">{todo}</span>}
         </button>
-        <button className="rail-btn" aria-label="Regulaminy" title="Regulaminy" aria-current={tab === "rules" ? "page" : undefined} onClick={() => setTab("rules")}>
+        <button className="rail-btn" aria-label="Regulaminy" title="Regulaminy" aria-current={tab === "rules" ? "page" : undefined} onClick={() => go({ tab: "rules" })}>
           <Book />
           <span>Regulaminy</span>
         </button>
-        <button className="rail-btn" aria-label="Zestawienie i osoby" title="Zestawienie i osoby" aria-current={tab === "stats" ? "page" : undefined} onClick={() => setTab("stats")}>
+        <button className="rail-btn" aria-label="Zestawienie i osoby" title="Zestawienie i osoby" aria-current={tab === "stats" ? "page" : undefined} onClick={() => go({ tab: "stats" })}>
           <Chart />
           <span>Zestawienie</span>
         </button>
@@ -243,14 +245,14 @@ export default function App() {
             {error && <div className="error">{error}</div>}
             {unread.length > 0 && <div className="error">Nie udało się odczytać z folderu skrzynki: {unread.join(", ")}.</div>}
             {current ? (
-              <CaseView key={current.id} app={app} c={current} start={start?.id === current.id ? start.step : undefined} onStarted={started} onBack={() => { select(null); setList(true); }} />
+              <CaseView key={current.id} app={app} c={current} start={start?.id === current.id ? start.step : undefined} onStarted={started} draftId={route.draftId} onDraft={(id) => go({ tab: "cases", caseId: current.id, draftId: id ?? undefined })} onBack={() => go({ tab: "cases", list: true })} />
             ) : (
               <TodayView
                 app={app}
                 rows={rows}
                 onNew={() => setCreating(true)}
                 onStart={() => setStarting(true)}
-                onList={() => setList(true)}
+                onList={() => go({ tab: "cases", list: true })}
                 demo={hasDemo || demoBusy ? undefined : () => void runDemo(true)}
               />
             )}
@@ -297,7 +299,6 @@ export default function App() {
           onSaved={async (id) => {
             setCreating(false);
             await reload();
-            setTab("cases");
             select(id);
           }}
         />

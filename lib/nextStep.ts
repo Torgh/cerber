@@ -1,6 +1,6 @@
 /** The one thing to do now in a case: shown on the case's card and on the "Na dziś" screen. */
 import { formatDate, plDays } from "./dates";
-import { answeredShare, askTask, unansweredReply, unproven, type CaseStatus } from "./status";
+import { ACTION_FLAGS, answeredShare, askTask, unansweredReply, unproven, type CaseStatus } from "./status";
 import type { LetterVariant } from "./letters";
 import { organOf } from "./filing";
 import { ADDRESSEE_LABEL, OUTGOING_KINDS, type Case, type DeadlineRule, type EventKind, type Stage } from "./types";
@@ -31,6 +31,9 @@ export interface Step {
   primary: StepAction;
   secondary?: StepAction;
 }
+
+/** Is there something for the user to do here: the same answer for the menu, the list and "Na dziś". */
+export const needsAction = (c: Case, st: CaseStatus) => st.flags.some((f) => f === "my-soon" || ACTION_FLAGS.includes(f)) && nextStep(c, st) !== null;
 
 const ask = (command: string): StepAction => ({ type: "ask", label: "Kopiuj polecenie dla Claude", command });
 

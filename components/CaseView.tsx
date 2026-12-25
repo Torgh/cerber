@@ -216,14 +216,13 @@ function stepDialog(a: StepAction | undefined, c: Case, inbox: InboxItem[]): Dia
   return undefined;
 }
 
-/** `start` is a step begun on another screen; it opens with the case. */
-export default function CaseView({ app, c, start, onStarted, onBack }: { app: AppState; c: Case; start?: StepAction; onStarted: () => void; onBack: () => void }) {
+/** `start` is a step begun on another screen; it opens with the case. The letter on the screen is a part of the address. */
+export default function CaseView({ app, c, start, onStarted, draftId, onDraft: setOpenDraft, onBack }: { app: AppState; c: Case; start?: StepAction; onStarted: () => void; draftId?: string; onDraft: (id: string | null) => void; onBack: () => void }) {
   const { db, today, reload } = app;
   const [dialog, setDialog] = useState<Dialog>(() => stepDialog(start, c, db.inbox) ?? null);
   const { copied, copy } = useCopy();
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const [dragging, setDragging] = useState(false);
-  const [openDraft, setOpenDraft] = useState<string | null>(start?.type === "open-draft" ? start.draftId : null);
   useEffect(() => {
     if (!start) return;
     onStarted(); // once: coming back to the case later must not open the form again
@@ -242,7 +241,7 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
     setDialog(null);
     await reload();
   };
-  const shown = c.drafts.find((d) => d.id === openDraft);
+  const shown = c.drafts.find((d) => d.id === draftId);
 
   const step = nextStep(c, st, rule);
   const runStep = (a: StepAction) => {

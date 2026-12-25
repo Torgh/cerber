@@ -1,16 +1,16 @@
 /** What a reminder outside the app says: the cases that need something today. */
 import { plural } from "./dates";
 import { inboxTitle } from "./inbox";
-import { nextStep } from "./nextStep";
+import { needsAction, nextStep } from "./nextStep";
 import { scopedDb } from "./scope";
-import { ACTION_FLAGS, caseRank, caseStatus } from "./status";
+import { caseRank, caseStatus } from "./status";
 import type { Db } from "./types";
 
 export function reminder(db: Db, today: string): { title: string; lines: string[] } | null {
   const rows = db.cases
     .filter((c) => !c.demo)
     .map((c) => ({ c, s: caseStatus(c, today) }))
-    .filter(({ s }) => s.flags.some((f) => f === "my-soon" || ACTION_FLAGS.includes(f)))
+    .filter(({ c, s }) => needsAction(c, s))
     .sort((a, b) => caseRank(a.c, a.s) - caseRank(b.c, b.s));
   const waiting = db.inbox.length;
   if (!rows.length && !waiting) return null;
