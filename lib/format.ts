@@ -88,7 +88,7 @@ export function caseText(c: Case, today: string, db?: Db): string {
   if (!c.events.length) lines.push("(brak zdarzeń)");
   for (const e of c.events) {
     const sender = e.senderId ? db?.people.find((p) => p.id === e.senderId) : undefined;
-    const meta = [e.authority ? `${e.kind === "response" ? "od" : "do"}: ${e.authority}` : e.addressee && `do: ${ADDRESSEE_LABEL[e.addressee]}`, e.method && METHOD_LABEL[e.method], e.reference && `sygn. ${e.reference}`, ...eventDates(e), sender && `nadawca: ${personText(db!, sender)}`]
+    const meta = [e.authority ? `${e.kind === "response" ? "od" : "do"}: ${e.authority}` : e.addressee && `do: ${ADDRESSEE_LABEL[e.addressee]}`, e.cc && `do wiadomości: ${e.cc.map((x) => ADDRESSEE_LABEL[x]).join(", ")}`, e.method && METHOD_LABEL[e.method], e.reference && `sygn. ${e.reference}`, ...eventDates(e), sender && `nadawca: ${personText(db!, sender)}`]
       .filter(Boolean)
       .join(", ");
     lines.push(`- ${e.date} ${EVENT_ICON[e.kind]} ${EVENT_LABEL[e.kind]}: ${e.title}${meta ? ` (${meta})` : ""} [event ${e.id}]`);

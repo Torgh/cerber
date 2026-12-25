@@ -8,7 +8,7 @@ import { caseText } from "./format";
 import { caseSupport, firstLetter, jointCases, replyLetter, suggestedVariants } from "./letters";
 import { nextStep } from "./nextStep";
 import * as ops from "./ops";
-import { emailOf, letterEml, packagePlan } from "./package";
+import { ccEmails, emailOf, letterEml, packagePlan } from "./package";
 import { presend } from "./presend";
 import { chronology } from "./report";
 import { searchRules, splitSections } from "./rules";
@@ -286,6 +286,38 @@ describe("older cases", () => {
     expect(() => ops.completeCase(db, c.id, { topic: "equipment", addressees: { [c.events[0].id]: "external" } }, TODAY)).toThrow("organu");
     expect(() => ops.completeCase(db, c.id, { topic: "equipment", reply: { eventId: c.events[0].id } }, TODAY)).toThrow("analizy");
     expect(c.topic).toBeUndefined();
+  });
+});
+
+describe("copies of a letter (DW)", () => {
+  it("names them in the letter, the e-mail and on the timeline, and keeps one deadline", () => {
+    const { db, c } = answered();
+    const l = replyLetter(db, c, TODAY, { variant: "missing", cc: ["admin", "board", "admin"] });
+    expect(l).toMatchObject({ addressee: "board", cc: ["admin"] });
+    expect(l.body.endsWith("\n\nDo wiadomości: Administracja osiedla")).toBe(true);
+    const d = ops.addDraft(db, c.id, l.title, l.body, l);
+    expect(d.body.match(/Do wiadomości/g)).toHaveLength(1);
+    expect(ccEmails(db, d)).toEqual(["adm@example.org"]);
+    const eml = letterEml({ to: emailOf(db, d), cc: ccEmails(db, d), subject: "x", body: d.body, date: TODAY, pdf: new Uint8Array([1]), name: "x.pdf" });
+    expect(parseEml(Buffer.from(eml)).recipients).toMatchObject([{ email: "sm@example.org", kind: "to" }, { email: "adm@example.org", kind: "cc" }]);
+    expect(presend(db, c, d, TODAY).map((x) => x.text)).toContain("Do wiadomości: Administracja osiedla. Termin odpowiedzi liczy się tylko dla adresata.");
+
+    // Written to the copied organ instead: it is no longer a copy.
+    ops.updateDraft(db, c.id, d.id, { addressee: "admin" });
+    expect(d.cc).toBeUndefined();
+    expect(d.body).not.toContain("Do wiadomości");
+    ops.updateDraft(db, c.id, d.id, { cc: ["board", "council"] });
+    expect(ccEmails(db, d)).toEqual(["sm@example.org"]); // both organs read one mailbox
+    expect(() => ops.updateDraft(db, c.id, d.id, { cc: ["external"] })).toThrow("organ spółdzielni");
+
+    const before = c.deadlines.length;
+    const { event } = ops.sendDraft(db, c.id, d.id, { date: TODAY });
+    expect(event.cc).toEqual(["board", "council"]);
+    expect(c.deadlines.length - before).toBeLessThanOrEqual(1);
+    expect(caseText(c, TODAY, db)).toContain("do wiadomości: Zarząd, Rada Nadzorcza");
+    // The next letter goes to the same readers unless told otherwise.
+    expect(replyLetter(db, c, TODAY, { variant: "inquiry" }).cc).toEqual(["board", "council"]);
+    expect(replyLetter(db, c, TODAY, { variant: "inquiry", cc: [] }).cc).toBeUndefined();
   });
 });
 

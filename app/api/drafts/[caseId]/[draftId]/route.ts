@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { today } from "@/lib/dates";
 import { letterHtml } from "@/lib/letterView";
 import { getCase, getDraft, OpError } from "@/lib/ops";
-import { emailOf, letterEml } from "@/lib/package";
+import { ccEmails, emailOf, letterEml } from "@/lib/package";
 import { emptyFields } from "@/lib/presend";
 import { readDb } from "@/lib/server/db";
 import { letterDocx } from "@/lib/server/docx";
@@ -37,7 +37,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ caseId: string;
       if (empty.length) throw new OpError(`Pismo ma puste miejsca: ${empty.join(", ")}. Uzupełnij je przed pobraniem.`, 409);
       const pdf = await packagePdf(db, c, d, date);
       if (format === "pdf") return download(pdf, "application/pdf", `${name}.pdf`);
-      return download(letterEml({ to: emailOf(db, d), subject: d.title, body: d.body, date, pdf, name: `${name}.pdf` }), "message/rfc822", `${name}.eml`);
+      return download(letterEml({ to: emailOf(db, d), cc: ccEmails(db, d), subject: d.title, body: d.body, date, pdf, name: `${name}.pdf` }), "message/rfc822", `${name}.eml`);
     }
     return new NextResponse(letterHtml(d.title, d.body, date), {
       headers: {

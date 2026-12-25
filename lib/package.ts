@@ -1,7 +1,7 @@
 /** What goes out together with a letter, and the e-mail to send it with. */
 import { organOf } from "./filing";
 import { letterBody } from "./letters";
-import { OUTGOING_KINDS, type Case, type Db, type Draft, type FileRef } from "./types";
+import { OUTGOING_KINDS, type Addressee, type Case, type Db, type Draft, type FileRef } from "./types";
 
 export interface PackagePlan {
   /** Put into the PDF, in this order. */
@@ -30,7 +30,17 @@ export function packagePlan(db: Pick<Db, "cases">, c: Case, d: Draft): PackagePl
 
 /** The address of the letter's addressee, when it is saved. */
 export function emailOf(db: Pick<Db, "coop">, d: Draft): string | undefined {
-  const to = organOf(d.kind ?? "letter", d.addressee);
+  return organEmail(db, organOf(d.kind ?? "letter", d.addressee));
+}
+
+/** Addresses for the copies; an organ that shares the addressee's mailbox is named only in the letter. */
+export function ccEmails(db: Pick<Db, "coop">, d: Draft): string[] {
+  const to = emailOf(db, d)?.trim().toLowerCase();
+  const all = (d.cc ?? []).flatMap((x) => organEmail(db, x)?.trim() || []);
+  return all.filter((x, i) => x.toLowerCase() !== to && all.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i);
+}
+
+function organEmail(db: Pick<Db, "coop">, to: Addressee | undefined): string | undefined {
   if (!db.coop || to === "external") return undefined;
   return to === "admin" ? (db.coop.adminEmail ?? db.coop.email) : db.coop.email;
 }
@@ -54,11 +64,14 @@ function encodeHeader(s: string): string {
 }
 
 /** An unsent e-mail (X-Unsent) that Outlook opens ready to look over and send. Cerber itself sends nothing. */
-export function letterEml(input: { to?: string; subject: string; body: string; date: string; pdf: Uint8Array; name: string }): string {
+export function letterEml(input: { to?: string; cc?: string[]; subject: string; body: string; date: string; pdf: Uint8Array; name: string }): string {
+  const valid = (x: string) => /^[^\s@<>,;:"]+@[^\s@<>,;:"]+$/.test(x);
   const to = input.to?.trim();
+  const cc = (input.cc ?? []).map((x) => x.trim()).filter(valid);
   const boundary = `cerber-${Buffer.from(input.pdf.slice(0, 64)).toString("hex").slice(-24)}-${input.pdf.byteLength}`;
   return [
-    ...(to && /^[^\s@<>,;:"]+@[^\s@<>,;:"]+$/.test(to) ? [`To: ${to}`] : []),
+    ...(to && valid(to) ? [`To: ${to}`] : []),
+    ...(cc.length ? [`Cc: ${cc.join(", ")}`] : []),
     `Subject: ${encodeHeader(input.subject)}`,
     "X-Unsent: 1",
     "MIME-Version: 1.0",

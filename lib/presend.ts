@@ -49,6 +49,8 @@ export function presend(db: Db, c: Case, d: Draft, today: string): Check[] {
     else add("warn", `Adresat: ${ADDRESSEE_LABEL[to]}. Brak reguły terminu – ustaw ją w Regulaminach albo podaj termin przy wysyłce.`);
   }
 
+  if (d.cc?.length) add("ok", `Do wiadomości: ${d.cc.map((x) => ADDRESSEE_LABEL[x]).join(", ")}. Termin odpowiedzi liczy się tylko dla adresata.`);
+
   const sender = db.people.find((p) => p.id === d.senderId);
   const filing = to === "external" ? undefined : filingRule(db, c.category);
   if (!sender) add(filing?.memberOnly ? "bad" : "warn", `Nie wybrano nadawcy${filing?.memberOnly ? `, a taki wniosek składa członek (${filing.source})` : ""}.`);

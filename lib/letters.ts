@@ -10,7 +10,7 @@ import { bestSender, filingRule, lastReply, nextRung, replyRule } from "./filing
 import { answeredShare, askTask, caseStatus, formalIssues, promiseMoves } from "./status";
 import { fillTemplate } from "./template";
 import { provisionCite, provisionText, topicBasis, topicByKey, type Support } from "./topics";
-import { OUTGOING_KINDS, type Addressee, type AnalysisPoint, type Case, type CaseEvent, type Category, type Db, type Draft, type EventKind, type ExcuseKey, type Person } from "./types";
+import { ADDRESSEE_LABEL, OUTGOING_KINDS, type Addressee, type AnalysisPoint, type Case, type CaseEvent, type Category, type Db, type Draft, type EventKind, type ExcuseKey, type Person } from "./types";
 
 export type LetterVariant = "reminder" | "missing" | "inquiry" | "form" | "board" | "council" | "assembly" | "outside";
 
@@ -25,7 +25,7 @@ export const VARIANT_LABEL: Record<LetterVariant, string> = {
   outside: "Zawiadomienie organu zewnętrznego",
 };
 
-export interface LetterDraft extends Pick<Draft, "title" | "body" | "kind" | "addressee" | "authority" | "senderId" | "replyDays" | "meets" | "also"> {
+export interface LetterDraft extends Pick<Draft, "title" | "body" | "kind" | "addressee" | "authority" | "cc" | "senderId" | "replyDays" | "meets" | "also"> {
   body: string;
 }
 
@@ -93,10 +93,24 @@ function formBody(db: LetterDb, template: string, f: { senderId?: string; subjec
   });
 }
 
+const CC_START = "Do wiadomości: ";
+
+/** The letter with its last line naming who gets a copy, or without that line. */
+export function withCc(body: string, cc: Addressee[] | undefined): string {
+  const lines = body.split("\n");
+  const kept = lines.filter((l) => !l.startsWith(CC_START));
+  const bare = kept.length < lines.length ? kept.join("\n").trimEnd() : body;
+  return cc?.length ? `${bare.trimEnd()}\n\n${CC_START}${cc.map((x) => ADDRESSEE_LABEL[x]).join(", ")}` : bare;
+}
+
+/** Copies go to organs of the cooperative other than the addressee. */
+export const ccFor = (cc: Addressee[] | undefined, to: Addressee | undefined): Addressee[] => [...new Set(cc ?? [])].filter((x) => x !== to && x !== "external");
+
 export interface FirstLetter {
   title: string;
   category: Category;
   addressee: Addressee;
+  cc?: Addressee[];
   authority?: string;
   senderId?: string;
   facts: string;
@@ -108,13 +122,8 @@ export interface FirstLetter {
 export function firstLetter(db: LetterDb, f: FirstLetter): LetterDraft {
   const template = f.addressee === "external" ? undefined : filingRule(db, f.category)?.template;
   const heading = { defect: "Zgłoszenie usterki", billing: "Reklamacja", documents: "Wniosek", complaint: "Skarga", membership: "Wniosek", other: "Wniosek" }[f.category];
-  return {
-    title: `${heading}: ${f.title}`,
-    kind: "submitted",
-    addressee: f.addressee,
-    authority: f.authority,
-    senderId: f.senderId,
-    body: template ? formBody(db, template, { senderId: f.senderId, subject: f.title, facts: f.facts, demands: f.demands }) : compose(db, {
+  const cc = ccFor(f.cc, f.addressee);
+  const body = template ? formBody(db, template, { senderId: f.senderId, subject: f.title, facts: f.facts, demands: f.demands }) : compose(db, {
       sender: db.people.find((p) => p.id === f.senderId),
       to: f.addressee,
       authority: f.authority,
@@ -125,14 +134,16 @@ export function firstLetter(db: LetterDb, f: FirstLetter): LetterDraft {
       support: f.support,
       closing: deadlineSentence(db, f.category, "submitted", f.addressee),
       attachments: f.attachments,
-    }),
-  };
+    });
+  return { title: `${heading}: ${f.title}`, kind: "submitted", addressee: f.addressee, ...(cc.length ? { cc } : {}), authority: f.authority, senderId: f.senderId, body: withCc(body, cc) };
 }
 
 const ref = (e: CaseEvent) => `${formatLong(e.letterDate ?? e.date)}${e.reference ? ` (${e.reference})` : ""}`;
 
 export interface ReplyOptions {
   variant: LetterVariant;
+  /** Who gets a copy; default: whoever got one of my last letter. */
+  cc?: Addressee[];
   senderId?: string;
   /** Indexes of the analysed points to write about; default: all not fully answered. */
   points?: number[];
@@ -246,14 +257,16 @@ export function replyLetter(db: LetterDb, c: Case, today: string, o: ReplyOption
   // An organ's own time for an appeal comes from the statute; mine counts only where the letter names it.
   if (!DAYS_VARIANTS.includes(o.variant)) o = { ...o, days: undefined };
   const within = o.days ? ` w terminie ${plDays(o.days)} od otrzymania tego pisma` : "";
+  const copies = (to: Addressee) => ccFor(o.cc ?? mine?.cc, to);
   const make = (title: string, kind: EventKind, addressee: Addressee, p: Omit<Parts, "sender" | "to" | "subject">): LetterDraft => ({
+    ...(copies(addressee).length ? { cc: copies(addressee) } : {}),
     title: `${title}: ${cases.map((x) => x.title).join(" / ")}`,
     kind,
     addressee,
     senderId,
     ...(o.days ? { replyDays: o.days } : {}),
     ...(also.length ? { also: also.map((x) => x.id) } : {}),
-    body: compose(db, { ...base, to: addressee, ...p }),
+    body: withCc(compose(db, { ...base, to: addressee, ...p }), copies(addressee)),
   });
   const seen = new Set<string>();
   const support = [...(o.support ?? cases.flatMap((x) => caseSupport(db, x)))];
