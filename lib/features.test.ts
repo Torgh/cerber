@@ -126,7 +126,8 @@ describe("one letter in several cases", () => {
     // A file removed from one copy stays on disk only while something else uses it.
     const removed = ops.removeFile(db, gates.id, copy.id, "scan0002");
     expect(reply.files.map((f) => f.id)).toEqual(["scan0001"]);
-    expect(ops.unreferenced(db, [removed])).toEqual([removed]);
+    expect(ops.unreferenced(db, [removed])).toEqual([]); // the trash still has it
+    expect(ops.unreferenced(db, ops.dropTrash(db, () => true))).toEqual([removed]);
     // Deleting one copy keeps the file for the other.
     expect(ops.unreferenced(db, ops.deleteEvent(db, gates.id, copy.id))).toEqual([]);
     expect(gates.deadlines[0].doneAt).toBeUndefined();

@@ -53,7 +53,6 @@ function Item({ app, item }: { app: AppState; item: InboxItem }) {
           className="btn small danger"
           disabled={busy}
           onClick={() =>
-            confirm(`Usunąć „${inboxTitle(item)}” ze skrzynki razem z plikami?`) &&
             run(async () => {
               await action("deleteInbox", { id: item.id });
               await app.reload();

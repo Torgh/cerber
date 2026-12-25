@@ -2,10 +2,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { caseRank, caseStatus } from "@/lib/status";
 import type { StepAction } from "@/lib/nextStep";
-import type { InboxItem, Db } from "@/lib/types";
-import { demo, loadState, routine } from "./api";
+import type { InboxItem, Db, TrashItem } from "@/lib/types";
+import { action, demo, loadState, routine } from "./api";
 import CaseList from "./CaseList";
 import CaseView from "./CaseView";
+import { DataDialog } from "./DataDialog";
 import { NewCase } from "./letters";
 import { Auto, Book, Chart, List, Moon, Sun } from "./icons";
 import RulesView from "./RulesView";
@@ -35,6 +36,9 @@ function hashCase(): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/** How long "Cofnij" stays after something was deleted. */
+const UNDO_MS = 12_000;
+
 const THEME_LABEL = { system: "Motyw: jak w systemie", light: "Motyw: jasny", dark: "Motyw: ciemny" } as const;
 
 export default function App() {
@@ -48,6 +52,10 @@ export default function App() {
   const [selected, setSelected] = useState<number | null>(null);
   const [creating, setCreating] = useState<boolean | InboxItem>(false);
   const [starting, setStarting] = useState(false);
+  const [showData, setShowData] = useState(false);
+  /** What was just deleted, here or by Claude. */
+  const [undo, setUndo] = useState<TrashItem | null>(null);
+  const lastDeleted = useRef<string | null>(null);
   /** On a phone: the list instead of "Na dziś". */
   const [list, setList] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
@@ -58,15 +66,29 @@ export default function App() {
     detail.current?.scrollTo(0, 0);
   }, [selected]);
 
+  const receive = useCallback((s: { db: Db; today: string; dataDir: string; mailFrom: string | null }) => {
+    const last = s.db.trash.at(-1);
+    if (lastDeleted.current !== null && last && last.at > lastDeleted.current) setUndo(last);
+    else setUndo((x) => (x && s.db.trash.some((t) => t.id === x.id) ? x : null));
+    if (!lastDeleted.current || (last && last.at > lastDeleted.current)) lastDeleted.current = last?.at ?? "";
+    setState(s);
+  }, []);
+
+  useEffect(() => {
+    if (!undo) return;
+    const id = setTimeout(() => setUndo(null), UNDO_MS);
+    return () => clearTimeout(id);
+  }, [undo]);
+
   const reload = useCallback(async () => {
     try {
       const s = await loadState();
-      if (s) setState(s);
+      if (s) receive(s);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
     }
-  }, []);
+  }, [receive]);
 
   // Claude changes the data through MCP; the page picks it up within a few seconds.
   useEffect(() => {
@@ -77,7 +99,7 @@ export default function App() {
         const s = await loadState(since);
         if (s && !stop) {
           since = s.db.updatedAt;
-          setState(s);
+          receive(s);
         }
         setError(null);
       } catch (e) {
@@ -90,7 +112,7 @@ export default function App() {
       stop = true;
       clearInterval(id);
     };
-  }, []);
+  }, [receive]);
 
   // Cerber works only while it is open: it looks into the watched folder and prepares letters for missed deadlines.
   useEffect(() => {
@@ -214,6 +236,7 @@ export default function App() {
             waiting={state.db.inbox.length}
             onSelect={select}
             onNew={() => setCreating(true)}
+            onData={() => setShowData(true)}
             demo={{ show: hasDemo || !hasOwn, has: hasDemo, busy: demoBusy, run: runDemo }}
           />
           <section className="detail" ref={detail}>
@@ -236,6 +259,25 @@ export default function App() {
       ) : (
         <div className="main single">{tab === "rules" ? <RulesView app={app} /> : <StatsView app={app} />}</div>
       )}
+      {undo && (
+        <div className="toast" role="status">
+          <span>Usunięto: {undo.label}</span>
+          <button
+            className="btn small"
+            onClick={() => {
+              const { id, kind, case: c } = undo;
+              setUndo(null);
+              void action("restoreTrash", { id })
+                .then(reload)
+                .then(() => kind === "case" && c && openCase(c.id))
+                .catch((e: Error) => setError(e.message));
+            }}
+          >
+            Cofnij
+          </button>
+        </div>
+      )}
+      {showData && <DataDialog app={app} onClose={() => setShowData(false)} />}
       {starting && (
         <StartWizard
           app={app}

@@ -54,6 +54,26 @@ export async function saveReminder(time: string | null): Promise<ReminderState> 
   return parse(await fetch("/api/reminders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ time }) }));
 }
 
+export interface Restored {
+  cases: number;
+  missing: number;
+}
+
+export async function restoreBackup(file: File): Promise<Restored> {
+  const form = new FormData();
+  form.set("file", file);
+  return parse(await fetch("/api/backup", { method: "POST", body: form }));
+}
+
+/** The copies Cerber makes by itself, newest first. */
+export async function loadCopies(): Promise<{ name: string; at: string }[]> {
+  return (await parse(await fetch("/api/backup/daily", { cache: "no-store" }))).copies;
+}
+
+export async function restoreCopy(name: string): Promise<Restored> {
+  return parse(await fetch("/api/backup/daily", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }));
+}
+
 /** Sends a letter by e-mail, exactly the version and the recipients the user has just confirmed. */
 export async function sendLetter(input: { caseId: number; draftId: string; version: string; to: string; cc: string[] }): Promise<{ due?: string; rejected: string[] }> {
   return parse(await fetch("/api/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }));

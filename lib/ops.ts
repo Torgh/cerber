@@ -6,7 +6,7 @@
 import { nanoid } from "nanoid";
 import { addDays, deadlineFrom, formatDate, formatLong, isValidDate, today } from "./dates";
 import { filingRule, replyRule } from "./filing";
-import { inboxEvent, inboxMatches } from "./inbox";
+import { inboxEvent, inboxMatches, inboxTitle } from "./inbox";
 import { ccFor, fillBlanks, replyLetter, withCc, withGroup, type LetterVariant } from "./letters";
 import { nextStep } from "./nextStep";
 import { canonRef, splitSections } from "./rules";
@@ -47,6 +47,7 @@ import {
   type RulesSection,
   type Signer,
   type Stage,
+  type TrashItem,
 } from "./types";
 
 export class OpError extends Error {
@@ -166,8 +167,102 @@ export function updateCase(db: Db, id: number, patch: CasePatch): Case {
   return c;
 }
 
+/** How long a deleted thing can be brought back. */
+export const TRASH_DAYS = 30;
+
+function toTrash(db: Db, item: Omit<TrashItem, "id" | "at">) {
+  db.trash.push({ id: nanoid(10), at: now(), ...item });
+}
+
+/** Takes items out of the trash for good; returns their files, to delete from disk unless something still uses them. */
+export function dropTrash(db: Db, which: (x: TrashItem) => boolean): FileRef[] {
+  const gone = db.trash.filter(which);
+  if (!gone.length) return [];
+  db.trash = db.trash.filter((x) => !gone.includes(x));
+  touch(db);
+  return gone.flatMap(trashFiles);
+}
+
+export const expired = (x: TrashItem, at = Date.now()) => at - Date.parse(x.at) > TRASH_DAYS * 86_400_000;
+
+/** Puts a deleted thing back where it was. */
+export function restoreTrash(db: Db, id: string): TrashItem {
+  const x = db.trash.find((t) => t.id === id);
+  if (!x) throw new OpError("Tego nie ma już w koszu.", 404);
+  if (x.kind === "case") restoreCase(db, x);
+  else if (x.kind === "inbox") db.inbox.push(x.inbox!);
+  else if (x.kind === "file") restoreFile(db, x);
+  else {
+    const c = db.cases.find((o) => o.id === x.caseId);
+    if (!c) throw new OpError(`Sprawa #${x.caseId} też jest usunięta. Najpierw przywróć sprawę.`);
+    if (x.kind === "draft") restoreDraft(db, c, x);
+    else restoreEvent(c, x);
+    touch(db, c);
+  }
+  db.trash = db.trash.filter((t) => t !== x);
+  touch(db);
+  return x;
+}
+
+function restoreCase(db: Db, x: TrashItem) {
+  const c = x.case!;
+  if (db.cases.some((o) => o.id === c.id)) c.id = db.nextCaseId;
+  db.nextCaseId = Math.max(db.nextCaseId, c.id + 1);
+  db.cases.push(c);
+  const related = (c.related ?? []).filter((id) => db.cases.some((o) => o.id === id));
+  setRelated(c, related);
+  for (const id of related) {
+    const o = getCase(db, id);
+    setRelated(o, [...(o.related ?? []), c.id]);
+  }
+  for (const a of x.also ?? []) {
+    const d = db.cases.find((o) => o.id === a.caseId)?.drafts.find((o) => o.id === a.draftId);
+    if (d && !d.sentAt) d.also = [...new Set([...(d.also ?? []), c.id])];
+  }
+}
+
+function restoreEvent(c: Case, x: TrashItem) {
+  const e = x.event!;
+  c.events.push(e);
+  sortEvents(c);
+  c.deadlines.push(...(x.deadlines ?? []));
+  for (const m of x.met ?? []) {
+    const d = c.deadlines.find((o) => o.id === m.id);
+    if (d && !d.doneAt) Object.assign(d, { doneAt: m.doneAt, doneEventId: e.id });
+  }
+  for (const s of x.sent ?? []) {
+    const d = c.drafts.find((o) => o.id === s.id);
+    if (d && !d.sentAt) Object.assign(d, { sentAt: s.sentAt, sentEventId: e.id });
+  }
+  if (x.lateReply && c.stage === "closed") c.lateReply = e.id;
+}
+
+function restoreDraft(db: Db, c: Case, x: TrashItem) {
+  const d = x.draft!;
+  c.drafts.push(d);
+  for (const w of x.events ?? []) {
+    const e = db.cases.find((o) => o.id === w.caseId)?.events.find((o) => o.id === w.eventId);
+    if (e && !e.draftId) e.draftId = d.id;
+  }
+}
+
+function restoreFile(db: Db, x: TrashItem) {
+  const holders = (x.events ?? []).flatMap((w) => {
+    const c = db.cases.find((o) => o.id === w.caseId);
+    const e = c?.events.find((o) => o.id === w.eventId);
+    return c && e ? [{ c, e }] : [];
+  });
+  if (!holders.length) throw new OpError("Zdarzenie, z którego usunięto plik, też jest usunięte. Najpierw przywróć zdarzenie.");
+  for (const { c, e } of holders) {
+    if (!e.files.some((f) => f.id === x.file!.id)) e.files.push({ ...x.file! });
+    touch(db, c);
+  }
+}
+
 export function deleteCase(db: Db, id: number): Case {
   const c = getCase(db, id);
+  const also = db.cases.flatMap((o) => o.drafts.filter((d) => o !== c && d.also?.includes(id)).map((d) => ({ caseId: o.id, draftId: d.id })));
+  toTrash(db, { kind: "case", label: `Sprawa #${id} ${c.title}`, demo: c.demo, case: c, also });
   db.cases = db.cases.filter((x) => x.id !== id);
   for (const o of db.cases) {
     if (o.related?.includes(id)) setRelated(o, o.related.filter((x) => x !== id));
@@ -197,13 +292,20 @@ export function linkCases(db: Db, caseId: number, otherId: number, unlink = fals
   touch(db, b);
 }
 
-/** Files of `files` that no event, draft or rules document uses any more – safe to delete from disk. */
+const caseFiles = (c: Case): FileRef[] => [...c.events.flatMap((e) => e.files), ...c.drafts.flatMap((d) => d.files ?? [])];
+
+function trashFiles(x: TrashItem): FileRef[] {
+  return [...(x.case ? caseFiles(x.case) : []), ...(x.event?.files ?? []), ...(x.draft?.files ?? []), ...(x.file ? [x.file] : []), ...(x.inbox?.files ?? [])];
+}
+
+/** Every file the data points to, the trash included. */
+export function allFiles(db: Db): FileRef[] {
+  return [...db.cases.flatMap(caseFiles), ...db.rules.flatMap((r) => r.file ?? []), ...db.inbox.flatMap((i) => i.files), ...db.trash.flatMap(trashFiles)];
+}
+
+/** Files of `files` that nothing uses any more, not even the trash – safe to delete from disk. */
 export function unreferenced(db: Db, files: FileRef[]): FileRef[] {
-  const used = new Set<string>();
-  for (const c of db.cases) for (const e of c.events) for (const f of e.files) used.add(f.id);
-  for (const c of db.cases) for (const d of c.drafts) for (const f of d.files ?? []) used.add(f.id);
-  for (const r of db.rules) if (r.file) used.add(r.file.id);
-  for (const i of db.inbox) for (const f of i.files) used.add(f.id);
+  const used = new Set(allFiles(db).map((f) => f.id));
   return files.filter((f) => !used.has(f.id));
 }
 
@@ -576,6 +678,17 @@ function reopenDeadlines(c: Case, eventId: string) {
 export function deleteEvent(db: Db, caseId: number, eventId: string): FileRef[] {
   const c = getCase(db, caseId);
   const e = getEvent(c, eventId);
+  toTrash(db, {
+    kind: "event",
+    label: `${e.title} z ${formatDate(e.date)}`,
+    caseId,
+    demo: c.demo,
+    event: e,
+    deadlines: c.deadlines.filter((d) => d.fromEventId === eventId),
+    met: c.deadlines.filter((d) => d.doneEventId === eventId && d.fromEventId !== eventId && d.doneAt).map((d) => ({ id: d.id, doneAt: d.doneAt! })),
+    sent: c.drafts.filter((d) => d.sentEventId === eventId && d.sentAt).map((d) => ({ id: d.id, sentAt: d.sentAt! })),
+    lateReply: c.lateReply === eventId || undefined,
+  });
   c.events = c.events.filter((x) => x.id !== eventId);
   c.deadlines = c.deadlines.filter((d) => d.fromEventId !== eventId);
   reopenDeadlines(c, eventId);
@@ -609,6 +722,8 @@ export function removeFile(db: Db, caseId: number, eventId: string, fileId: stri
   const e = getEvent(c, eventId);
   const f = e.files.find((x) => x.id === fileId);
   if (!f) throw new OpError("Nie ma takiego pliku.", 404);
+  const copies = linkedCopies(db, e).filter((x) => x.e.files.some((y) => y.id === fileId));
+  toTrash(db, { kind: "file", label: `Plik ${f.name}`, caseId, demo: c.demo, file: { ...f }, events: [{ caseId, eventId }, ...copies.map((x) => ({ caseId: x.c.id, eventId: x.e.id }))] });
   e.files = e.files.filter((x) => x.id !== fileId);
   for (const x of linkedCopies(db, e)) {
     x.e.files = x.e.files.filter((y) => y.id !== fileId);
@@ -966,7 +1081,9 @@ export function removeDraftFile(db: Db, caseId: number, draftId: string, fileId:
 /** Removes a draft; returns its files (the letter sent from it may still use them). */
 export function deleteDraft(db: Db, caseId: number, draftId: string): FileRef[] {
   const c = getCase(db, caseId);
-  const files = c.drafts.find((d) => d.id === draftId)?.files ?? [];
+  const draft = c.drafts.find((d) => d.id === draftId);
+  if (draft) toTrash(db, { kind: "draft", label: `Projekt „${draft.title}”`, caseId, demo: c.demo, draft, events: c.events.filter((e) => e.draftId === draftId).map((e) => ({ caseId, eventId: e.id })) });
+  const files = draft?.files ?? [];
   c.drafts = c.drafts.filter((d) => d.id !== draftId);
   for (const e of c.events) if (e.draftId === draftId) e.draftId = undefined;
   touch(db, c);
@@ -1033,19 +1150,24 @@ export function getInbox(db: Db, id: string): InboxItem {
   return item;
 }
 
-/** Takes an item out of the inbox; returns its files, to delete from disk unless they went into a case. */
+/** Throws an item of the inbox away; returns its files. */
 export function deleteInbox(db: Db, id: string): FileRef[] {
   const item = getInbox(db, id);
+  toTrash(db, { kind: "inbox", label: `Ze skrzynki: ${inboxTitle(item)}`, inbox: item });
+  takeOut(db, item);
+  return item.files;
+}
+
+function takeOut(db: Db, item: InboxItem) {
   db.inbox = db.inbox.filter((x) => x !== item);
   touch(db);
-  return item.files;
 }
 
 /** Puts an item on the timeline of a case, with its files, and takes it out of the inbox. */
 export function fileInbox(db: Db, id: string, caseId: number, input: EventInput): { event: CaseEvent; deadline?: Deadline } {
   const item = getInbox(db, id);
   const res = addEvent(db, caseId, { ...input, files: [...item.files, ...(input.files ?? [])] });
-  deleteInbox(db, id);
+  takeOut(db, item);
   return res;
 }
 
@@ -1053,8 +1175,15 @@ export function fileInbox(db: Db, id: string, caseId: number, input: EventInput)
 export function startFromInbox(db: Db, id: string, input: Parameters<typeof startCase>[1]): { case: Case; draft: Draft } {
   const item = getInbox(db, id);
   const res = startCase(db, { ...input, draft: { ...input.draft, files: [...item.files, ...(input.draft.files ?? [])] } });
-  deleteInbox(db, id);
+  takeOut(db, item);
   return res;
+}
+
+/** Puts the data of a backup in place of the current data. */
+export function replaceData(db: Db, next: Db) {
+  for (const k of Object.keys(db) as (keyof Db)[]) delete (db as Partial<Db>)[k];
+  Object.assign(db, next);
+  touch(db);
 }
 
 export interface RulesInput {

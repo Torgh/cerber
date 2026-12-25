@@ -76,6 +76,35 @@ async function backup() {
   }
 }
 
+/** The daily copies and those made before a restore, newest first. */
+export async function listCopies(): Promise<{ name: string; at: string; size: number }[]> {
+  const dir = path.join(dataDir(), "backups");
+  const names = (await fs.readdir(dir).catch(() => [])).filter((f) => COPY.test(f));
+  const all = await Promise.all(names.map(async (name) => fs.stat(path.join(dir, name)).then((s) => ({ name, at: s.mtime.toISOString(), size: s.size }))));
+  return all.sort((a, b) => b.at.localeCompare(a.at));
+}
+
+const COPY = /^(?:cerber|przed-przywroceniem)-[\dT-]+\.json$/;
+
+export async function readCopy(name: string): Promise<string | undefined> {
+  if (!COPY.test(name)) return undefined;
+  return fs.readFile(path.join(dataDir(), "backups", name), "utf8").catch(() => undefined);
+}
+
+/** Keeps the current data under its own name before a backup takes its place. Call it inside mutate(). */
+export async function keepCopy(): Promise<string | undefined> {
+  const name = `przed-przywroceniem-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.json`;
+  const dir = path.join(dataDir(), "backups");
+  await fs.mkdir(dir, { recursive: true });
+  try {
+    await fs.copyFile(dbFile(), path.join(dir, name));
+    return name;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined; // nothing was saved yet
+    throw err;
+  }
+}
+
 async function writeDb(db: Db) {
   const file = dbFile();
   const tmp = `${file}.${process.pid}.tmp`;

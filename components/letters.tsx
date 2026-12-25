@@ -940,7 +940,6 @@ export function DraftItem({
             <button
               className="btn small danger"
               onClick={() =>
-                confirm("Usunąć projekt?") &&
                 run(async () => {
                   await action("deleteDraft", { caseId: c.id, draftId: d.id });
                   await reload();
