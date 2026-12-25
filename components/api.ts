@@ -1,5 +1,5 @@
 "use client";
-import type { Db } from "@/lib/types";
+import type { Db, InboxItem } from "@/lib/types";
 
 async function parse(res: Response) {
   const body = await res.json().catch(() => ({}));
@@ -24,6 +24,19 @@ export async function loadState(since?: string): Promise<{ db: Db; today: string
   const res = await fetch(`/api/state${since ? `?since=${encodeURIComponent(since)}` : ""}`, { cache: "no-store" });
   if (res.status === 204) return null;
   return parse(res);
+}
+
+/** Puts dropped files (or just a sentence) into the inbox. */
+export async function toInbox(files: File[], note = ""): Promise<InboxItem[]> {
+  const form = new FormData();
+  form.set("note", note);
+  for (const f of files) form.append("files", f);
+  return (await parse(await fetch("/api/inbox", { method: "POST", body: form }))).items;
+}
+
+/** Looks into the watched folder. */
+export async function scanInbox(): Promise<{ taken: number; failed: string[] }> {
+  return parse(await fetch("/api/inbox", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));
 }
 
 /** Sends a letter by e-mail, exactly the version and the recipients the user has just confirmed. */

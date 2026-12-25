@@ -22,9 +22,10 @@ import {
   type CaseEvent,
   type Deadline,
   type Draft,
+  type InboxItem,
   type EventKind,
 } from "@/lib/types";
-import { action, fileUrl } from "./api";
+import { action, fileUrl, toInbox } from "./api";
 import type { AppState } from "./App";
 import { CaseLink } from "./CaseLink";
 import { CompleteForm } from "./CompleteForm";
@@ -38,7 +39,7 @@ import { StepCard, useCopy } from "./StepCard";
 type Dialog =
   | { kind: "case" }
   | { kind: "complete" }
-  | { kind: "event"; event?: CaseEvent; initialKind?: EventKind; draft?: Draft; files?: File[] }
+  | { kind: "event"; event?: CaseEvent; initialKind?: EventKind; draft?: Draft; files?: File[]; incoming?: InboxItem }
   | { kind: "deadline"; deadline?: Deadline }
   | { kind: "link"; event?: CaseEvent }
   | { kind: "compose"; variant?: LetterVariant }
@@ -191,7 +192,11 @@ function AnalysisBox({ e }: { e: CaseEvent }) {
 }
 
 /** The form a step opens; undefined for a step that opens none. */
-function stepDialog(a: StepAction | undefined, c: Case): Dialog | undefined {
+function stepDialog(a: StepAction | undefined, c: Case, inbox: InboxItem[]): Dialog | undefined {
+  if (a?.type === "inbox") {
+    const incoming = inbox.find((x) => x.id === a.itemId);
+    return incoming && { kind: "event", incoming };
+  }
   if (a?.type === "event") return { kind: "event", initialKind: a.kind, draft: c.drafts.find((d) => d.id === a.draftId) };
   if (a?.type === "deadline") return { kind: "deadline", deadline: c.deadlines.find((d) => d.id === a.deadlineId) };
   if (a?.type === "compose") return { kind: "compose", variant: a.variant };
@@ -204,7 +209,7 @@ const scrollToDraft = (id: string) => setTimeout(() => document.getElementById(`
 /** `start` is a step begun on another screen; it opens with the case. */
 export default function CaseView({ app, c, start, onStarted, onBack }: { app: AppState; c: Case; start?: StepAction; onStarted: () => void; onBack: () => void }) {
   const { db, today, reload } = app;
-  const [dialog, setDialog] = useState<Dialog>(() => stepDialog(start, c) ?? null);
+  const [dialog, setDialog] = useState<Dialog>(() => stepDialog(start, c, db.inbox) ?? null);
   const { copied, copy } = useCopy();
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const [dragging, setDragging] = useState(false);
@@ -232,7 +237,7 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
     else if (a.type === "open-draft") showDraft(a.draftId);
     else if (a.type === "done") void action("updateDeadline", { caseId: c.id, deadlineId: a.deadlineId, patch: { doneAt: today } }).then(reload);
     else if (a.type === "accept") void action("updateEvent", { caseId: c.id, eventId: a.eventId, patch: { accepted: true } }).then(reload);
-    else setDialog(stepDialog(a, c) ?? null);
+    else setDialog(stepDialog(a, c, db.inbox) ?? null);
   };
 
   const newest = new Set(c.events.slice(-OPEN_EVENTS).map((e) => e.id));
@@ -445,7 +450,16 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
         setDragging(false);
         if (dialog || !e.dataTransfer.files.length) return;
         e.preventDefault();
-        setDialog({ kind: "event", initialKind: "response", files: [...e.dataTransfer.files] });
+        const dropped = [...e.dataTransfer.files];
+        // One e-mail: its dates and number are read first. It waits in the inbox until the form is saved.
+        if (dropped.length === 1 && /\.(eml|msg)$/i.test(dropped[0].name))
+          void toInbox(dropped)
+            .then(async ([incoming]) => {
+              await reload();
+              setDialog({ kind: "event", incoming });
+            })
+            .catch(() => setDialog({ kind: "event", initialKind: "response", files: dropped }));
+        else setDialog({ kind: "event", initialKind: "response", files: dropped });
       }}
     >
       {dragging && (
@@ -725,6 +739,7 @@ export default function CaseView({ app, c, start, onStarted, onBack }: { app: Ap
           initialKind={dialog.initialKind}
           draft={dialog.draft}
           initialFiles={dialog.files}
+          incoming={dialog.incoming}
           today={today}
           onClose={() => setDialog(null)}
           onSaved={closeAndReload}

@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { caseRank, caseStatus } from "@/lib/status";
 import type { StepAction } from "@/lib/nextStep";
-import type { Db } from "@/lib/types";
-import { demo, loadState } from "./api";
+import type { InboxItem, Db } from "@/lib/types";
+import { demo, loadState, scanInbox } from "./api";
 import CaseList from "./CaseList";
 import CaseView from "./CaseView";
 import { NewCase } from "./letters";
@@ -24,6 +24,8 @@ export interface AppState {
   /** Shows a case, from any tab, and starts a step of it. */
   openCase: (id: number, step?: StepAction) => void;
   /** Opens another tab at one of its sections. */
+  /** Starts a new case from something in the inbox. */
+  newCase: (from: InboxItem) => void;
   openTab: (tab: "rules" | "stats", section: string) => void;
 }
 
@@ -39,9 +41,11 @@ export default function App() {
   const started = useCallback(() => setStart(null), []);
   const [state, setState] = useState<{ db: Db; today: string; dataDir: string; mailFrom: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Files in the watched folder that could not be read. */
+  const [unread, setUnread] = useState<string[]>([]);
   const [tab, setTab] = useState<"cases" | "rules" | "stats">("cases");
   const [selected, setSelected] = useState<number | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<boolean | InboxItem>(false);
   const [demoBusy, setDemoBusy] = useState(false);
   const [theme, cycleTheme] = useTheme();
 
@@ -77,6 +81,17 @@ export default function App() {
       stop = true;
       clearInterval(id);
     };
+  }, []);
+
+  // The watched folder is read only while Cerber is open; without one the answer is empty at once.
+  useEffect(() => {
+    const look = () =>
+      void scanInbox()
+        .then((r) => setUnread(r.failed))
+        .catch(() => {});
+    look();
+    const id = setInterval(look, 30_000);
+    return () => clearInterval(id);
   }, []);
 
   useEffect(() => {
@@ -145,7 +160,7 @@ export default function App() {
       el?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 50);
   };
-  const app: AppState = { ...state, reload, openCase, openTab };
+  const app: AppState = { ...state, reload, openCase, newCase: setCreating, openTab };
   const current = state.db.cases.find((c) => c.id === selected);
   const hasDemo = state.db.cases.some((c) => c.demo) || state.db.rules.some((r) => r.demo);
   const hasOwn = state.db.cases.some((c) => !c.demo);
@@ -189,6 +204,7 @@ export default function App() {
           />
           <section className="detail">
             {error && <div className="error">{error}</div>}
+            {unread.length > 0 && <div className="error">Nie udało się odczytać z folderu skrzynki: {unread.join(", ")}.</div>}
             {current ? (
               <CaseView key={current.id} app={app} c={current} start={start?.id === current.id ? start.step : undefined} onStarted={started} onBack={() => select(null)} />
             ) : state.db.cases.length ? (
@@ -218,6 +234,7 @@ export default function App() {
       {creating && (
         <NewCase
           db={state.db}
+          incoming={creating === true ? undefined : creating}
           onClose={() => setCreating(false)}
           reload={reload}
           onSaved={async (id) => {

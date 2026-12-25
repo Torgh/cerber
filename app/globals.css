@@ -1633,3 +1633,35 @@ a.chip {
   white-space: pre-wrap;
   font: inherit;
 }
+
+/* inbox */
+.inbox > ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inbox > ul > li {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.inbox-drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.inbox-drop input[type="text"] {
+  flex: 1 1 220px;
+}
+
+.inbox.over {
+  outline: 2px dashed var(--info);
+}
+
+.incoming {
+  margin-bottom: 12px;
+}

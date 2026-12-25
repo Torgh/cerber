@@ -13,6 +13,7 @@ export type StepAction = { label: string } & (
   | { type: "done"; deadlineId: string }
   | { type: "compose"; variant: LetterVariant }
   | { type: "accept"; eventId: string }
+  | { type: "inbox"; itemId: string }
   | { type: "edit-case" }
   | { type: "open-case" }
 );

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { deadlineFrom, formatDate, isValidDate, plCount } from "@/lib/dates";
 import { organOf, replyRule } from "@/lib/filing";
+import { inboxEvent } from "@/lib/inbox";
 import { answerable } from "@/lib/ops";
 import { presend } from "@/lib/presend";
 import { TOPICS } from "@/lib/topics";
@@ -28,6 +29,7 @@ import {
   type DeadlineBasis,
   type Draft,
   type EventKind,
+  type InboxItem,
   type Method,
   type Outcome,
   type Party,
@@ -36,7 +38,7 @@ import {
   type Stage,
   ROLE_LABEL,
 } from "@/lib/types";
-import { action, upload } from "./api";
+import { action, fileUrl, upload } from "./api";
 
 const FOCUSABLE = "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, a[href]";
 
@@ -231,6 +233,7 @@ export function EventForm({
   initialKind,
   draft,
   initialFiles = [],
+  incoming,
   onClose,
   onSaved,
 }: {
@@ -241,18 +244,21 @@ export function EventForm({
   initialKind?: EventKind;
   /** Files dropped on the case. */
   initialFiles?: File[];
+  /** Something from the inbox: its files and what was read from it, to check and approve. */
+  incoming?: InboxItem;
   /** Marking this draft as sent: the new event is my letter with its text. */
   draft?: Draft;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [kind, setKind] = useState<EventKind>(event?.kind ?? initialKind ?? draft?.kind ?? (draft ? "letter" : c.events.length ? "response" : "submitted"));
-  const [date, setDate] = useState(event?.date ?? today);
-  const [title, setTitle] = useState(event?.title ?? draft?.title ?? "");
-  const [description, setDescription] = useState(event?.description ?? "");
-  const [method, setMethod] = useState<Method | "">(event?.method ?? "");
-  const [reference, setReference] = useState(event?.reference ?? "");
-  const [letterDate, setLetterDate] = useState(event?.letterDate ?? "");
+  const [read] = useState(() => (incoming ? inboxEvent(db, incoming, today) : undefined));
+  const [kind, setKind] = useState<EventKind>(event?.kind ?? read?.kind ?? initialKind ?? draft?.kind ?? (draft ? "letter" : c.events.length ? "response" : "submitted"));
+  const [date, setDate] = useState(event?.date ?? read?.date ?? today);
+  const [title, setTitle] = useState(event?.title ?? draft?.title ?? read?.title ?? "");
+  const [description, setDescription] = useState(event?.description ?? incoming?.note ?? "");
+  const [method, setMethod] = useState<Method | "">(event?.method ?? read?.method ?? "");
+  const [reference, setReference] = useState(event?.reference ?? read?.reference ?? "");
+  const [letterDate, setLetterDate] = useState(event?.letterDate ?? read?.letterDate ?? "");
   const [registeredDate, setRegisteredDate] = useState(event?.registeredDate ?? "");
   const [dateApprox, setDateApprox] = useState(!!event?.dateApprox);
   const [senderId, setSenderId] = useState(event?.senderId ?? draft?.senderId ?? "");
@@ -333,13 +339,27 @@ export function EventForm({
           answers: open.length && skipped.length ? open.filter((d) => !skipped.includes(d.id)).map((d) => d.id) : undefined,
         };
         if (draft) await upload("sendDraft", { caseId: c.id, draftId: draft.id, event: ev }, files);
-        else await upload("addEvent", { caseId: c.id, event: ev }, files);
+        else await upload("addEvent", { caseId: c.id, event: ev, inboxId: incoming?.id }, files);
       }
       onSaved();
     });
 
   return (
     <Modal title={event ? "Edytuj zdarzenie" : draft ? "Wysłane pismo" : "Nowe zdarzenie"} onClose={onClose} onFiles={addFiles} initiallyDirty={initialFiles.length > 0}>
+      {incoming && (
+        <div className="incoming">
+          <div className="files">
+            {incoming.files.map((f) => (
+              <span key={f.id} className="file">
+                <a href={fileUrl(f.id)} target="_blank" rel="noreferrer">
+                  {f.name}
+                </a>
+              </span>
+            ))}
+          </div>
+          <div className="muted">Daty i sygnaturę odczytał Cerber. Porównaj je z pismem, zanim zapiszesz.</div>
+        </div>
+      )}
       {draft && <p className="muted" style={{ marginTop: 0 }}>Pismo z projektu „{draft.title}” trafi na oś czasu, a projekt zostanie oznaczony jako wysłany.</p>}
       <div className="row">
         <label className="field">

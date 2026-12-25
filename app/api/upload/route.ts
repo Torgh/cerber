@@ -22,7 +22,8 @@ export async function POST(req: Request) {
         if (f instanceof File && f.size) stored.push(await storeFile(f.name, new Uint8Array(await f.arrayBuffer())));
       }
       if (op === "addEvent") {
-        return await mutate((db) => ops.addEvent(db, args.caseId, { ...args.event, files: stored }));
+        const event = { ...args.event, files: stored };
+        return await mutate((db) => (args.inboxId ? ops.fileInbox(db, args.inboxId, args.caseId, event) : ops.addEvent(db, args.caseId, event)));
       }
       if (op === "sendDraft") {
         return await mutate((db) => ops.sendDraft(db, args.caseId, args.draftId, { ...args.event, files: stored }));
@@ -32,7 +33,9 @@ export async function POST(req: Request) {
         return await mutate((db) => ops.attachFiles(db, args.caseId, args.eventId, stored));
       }
       if (op === "startCase") {
-        return await mutate((db) => ops.startCase(db, { ...args, draft: { ...args.draft, files: stored } }));
+        const { inboxId, ...input } = args;
+        const all = { ...input, draft: { ...input.draft, files: stored } };
+        return await mutate((db) => (inboxId ? ops.startFromInbox(db, inboxId, all) : ops.startCase(db, all)));
       }
       if (op === "attachDraftFiles") {
         if (!stored.length) throw new ops.OpError("Nie wybrano plików.");

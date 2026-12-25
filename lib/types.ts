@@ -425,6 +425,29 @@ export interface Coop {
   demo?: boolean;
 }
 
+/** Something that came in and is not in any case yet: an e-mail, a scan, photos of a problem with a sentence about it. */
+export interface InboxItem {
+  id: string;
+  at: string;
+  /** Dropped in the app, or left in the watched folder. */
+  via: "drop" | "folder";
+  kind: "mail" | "scan" | "photo";
+  files: FileRef[];
+  /** The user's own words about it. */
+  note?: string;
+  subject?: string;
+  from?: string;
+  fromEmail?: string;
+  toEmails?: string[];
+  /** The day the e-mail was sent. */
+  date?: string;
+  /** Read from the letter itself; to be checked by the user. */
+  letterDate?: string;
+  reference?: string;
+  /** The beginning of the text, to find the case by. */
+  text?: string;
+}
+
 export interface Db {
   version: number;
   updatedAt: string;
@@ -435,9 +458,10 @@ export interface Db {
   people: Person[];
   organRules: OrganRule[];
   filingRules: FilingRule[];
+  inbox: InboxItem[];
   coop?: Coop;
 }
 
 export function emptyDb(): Db {
-  return { version: 1, updatedAt: new Date(0).toISOString(), nextCaseId: 1, cases: [], rules: [], deadlineRules: [], people: [], organRules: [], filingRules: [] };
+  return { version: 1, updatedAt: new Date(0).toISOString(), nextCaseId: 1, cases: [], rules: [], deadlineRules: [], people: [], organRules: [], filingRules: [], inbox: [] };
 }

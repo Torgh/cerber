@@ -25,6 +25,7 @@ import {
   type Draft,
   type EventKind,
   type ExcuseKey,
+  type InboxItem,
   type Person,
   type RulesDoc,
 } from "@/lib/types";
@@ -145,10 +146,10 @@ interface RulePick extends Support {
 }
 
 /** New case: describe the problem, check what to ask for and why, get the letter. */
-export function NewCase({ db, reload, onClose, onSaved }: { db: Db; reload: () => Promise<void>; onClose: () => void; onSaved: (id: number) => void }) {
+export function NewCase({ db, incoming, reload, onClose, onSaved }: { db: Db; incoming?: InboxItem; reload: () => Promise<void>; onClose: () => void; onSaved: (id: number) => void }) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [title, setTitle] = useState("");
-  const [facts, setFacts] = useState("");
+  const [title, setTitle] = useState(incoming?.subject ?? incoming?.note?.split("\n")[0].slice(0, 80) ?? "");
+  const [facts, setFacts] = useState(incoming?.note ?? (incoming?.kind === "mail" ? (incoming.text?.slice(0, 1500) ?? "") : ""));
   const [files, setFiles] = useState<File[]>([]);
   const [topicKey, setTopicKey] = useState("");
   const [category, setCategory] = useState<Category | "">("");
@@ -194,7 +195,7 @@ export function NewCase({ db, reload, onClose, onSaved }: { db: Db; reload: () =
       facts,
       demands: lines(demands),
       support: options.filter(isPicked),
-      attachments: files.map((f) => f.name),
+      attachments: [...(incoming?.files ?? []), ...files].map((f) => f.name),
     });
     setLetter({ title: l.title, body: l.body });
     setStep(3);
@@ -207,7 +208,7 @@ export function NewCase({ db, reload, onClose, onSaved }: { db: Db; reload: () =
     run(async () => {
       const r = await upload<{ case: Case }>(
         "startCase",
-        { ...base, draft: { ...letter, kind: "submitted", addressee: to, cc: to === "external" ? undefined : cc, authority: to === "external" ? authority : undefined, senderId: senderId || undefined } },
+        { ...base, inboxId: incoming?.id, draft: { ...letter, kind: "submitted", addressee: to, cc: to === "external" ? undefined : cc, authority: to === "external" ? authority : undefined, senderId: senderId || undefined } },
         files,
       );
       onSaved(r.case.id);
@@ -258,7 +259,14 @@ export function NewCase({ db, reload, onClose, onSaved }: { db: Db; reload: () =
                   </button>
                 </span>
               ))}
-              {!files.length && <span className="muted">albo upuść je tutaj</span>}
+              {incoming?.files.map((f) => (
+                <span key={f.id} className="file">
+                  <a href={fileUrl(f.id)} target="_blank" rel="noreferrer">
+                    {f.name}
+                  </a>
+                </span>
+              ))}
+              {!files.length && !incoming && <span className="muted">albo upuść je tutaj</span>}
             </div>
           </div>
           <div className="row">
@@ -351,7 +359,7 @@ export function NewCase({ db, reload, onClose, onSaved }: { db: Db; reload: () =
       {error && <div className="error">{error}</div>}
       <div className="actions">
         {step === 1 ? (
-          <button className="btn spacer" disabled={busy || !title.trim() || files.length > 0} title={files.length ? "Pliki zapiszą się razem z pismem" : "Gdy pismo już wysłano albo jeszcze go nie potrzebujesz"} onClick={saveCase}>
+          <button className="btn spacer" disabled={busy || !title.trim() || files.length > 0 || !!incoming} title={files.length || incoming ? "Pliki zapiszą się razem z pismem" : "Gdy pismo już wysłano albo jeszcze go nie potrzebujesz"} onClick={saveCase}>
             Zapisz bez pisma
           </button>
         ) : (

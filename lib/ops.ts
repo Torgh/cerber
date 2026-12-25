@@ -37,6 +37,7 @@ import {
   type Person,
   type PersonRole,
   type RulesDoc,
+  type InboxItem,
   type RulesKind,
   type RulesSection,
   type Signer,
@@ -174,6 +175,7 @@ export function unreferenced(db: Db, files: FileRef[]): FileRef[] {
   for (const c of db.cases) for (const e of c.events) for (const f of e.files) used.add(f.id);
   for (const c of db.cases) for (const d of c.drafts) for (const f of d.files ?? []) used.add(f.id);
   for (const r of db.rules) if (r.file) used.add(r.file.id);
+  for (const i of db.inbox) for (const f of i.files) used.add(f.id);
   return files.filter((f) => !used.has(f.id));
 }
 
@@ -899,6 +901,46 @@ export function sendDraft(db: Db, caseId: number, draftId: string, input: Omit<E
     met.doneEventId = res.event.id;
   }
   for (const id of draft.also ?? []) if (db.cases.some((x) => x.id === id && x.stage !== "closed")) shareEvent(db, caseId, res.event.id, id, replyDeadline).event.draftId = draft.id;
+  return res;
+}
+
+export type InboxInput = Omit<InboxItem, "id" | "at">;
+
+export function addInbox(db: Db, input: InboxInput): InboxItem {
+  if (!input.files.length && !input.note?.trim()) throw new OpError("Nie ma czego dodać do skrzynki.");
+  const item: InboxItem = { ...input, id: nanoid(10), at: now() };
+  db.inbox.push(item);
+  touch(db);
+  return item;
+}
+
+export function getInbox(db: Db, id: string): InboxItem {
+  const item = db.inbox.find((x) => x.id === id);
+  if (!item) throw new OpError("Tego nie ma już w skrzynce.", 404);
+  return item;
+}
+
+/** Takes an item out of the inbox; returns its files, to delete from disk unless they went into a case. */
+export function deleteInbox(db: Db, id: string): FileRef[] {
+  const item = getInbox(db, id);
+  db.inbox = db.inbox.filter((x) => x !== item);
+  touch(db);
+  return item.files;
+}
+
+/** Puts an item on the timeline of a case, with its files, and takes it out of the inbox. */
+export function fileInbox(db: Db, id: string, caseId: number, input: EventInput): { event: CaseEvent; deadline?: Deadline } {
+  const item = getInbox(db, id);
+  const res = addEvent(db, caseId, { ...input, files: [...item.files, ...(input.files ?? [])] });
+  deleteInbox(db, id);
+  return res;
+}
+
+/** Starts a new case from an item: its files go with the first letter. */
+export function startFromInbox(db: Db, id: string, input: Parameters<typeof startCase>[1]): { case: Case; draft: Draft } {
+  const item = getInbox(db, id);
+  const res = startCase(db, { ...input, draft: { ...input.draft, files: [...item.files, ...(input.draft.files ?? [])] } });
+  deleteInbox(db, id);
   return res;
 }
 
