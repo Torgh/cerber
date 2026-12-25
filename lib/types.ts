@@ -247,6 +247,8 @@ export interface Deadline {
   authority?: string;
   /** My time to appeal: met by the next letter of kind "appeal". */
   appeal?: boolean;
+  /** The due date for which Cerber has prepared a letter: done once, also when I deleted that draft. */
+  prepared?: string;
   /** Earlier dates of the same promise, oldest first – each time it was moved. */
   history?: DeadlineMove[];
 }
@@ -288,6 +290,8 @@ export interface Draft {
   meets?: string;
   /** Other cases this letter is about: once sent, it goes on their timelines too. */
   also?: number[];
+  /** Prepared by Cerber when this deadline of the cooperative passed. */
+  auto?: string;
   /** Sent on this date: the letter is the event sentEventId on the timeline. */
   sentAt?: string;
   sentEventId?: string;

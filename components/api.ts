@@ -34,9 +34,9 @@ export async function toInbox(files: File[], note = ""): Promise<InboxItem[]> {
   return (await parse(await fetch("/api/inbox", { method: "POST", body: form }))).items;
 }
 
-/** Looks into the watched folder. */
-export async function scanInbox(): Promise<{ taken: number; failed: string[] }> {
-  return parse(await fetch("/api/inbox", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));
+/** Looks into the watched folder and prepares letters for missed deadlines. */
+export async function routine(): Promise<{ failed: string[] }> {
+  return parse(await fetch("/api/routine", { method: "POST" }));
 }
 
 /** Sends a letter by e-mail, exactly the version and the recipients the user has just confirmed. */

@@ -29,6 +29,7 @@ import { deleteStored, mimeOf, readStored, storeFromPath } from "../lib/server/f
 import { parseEml } from "../lib/server/eml";
 import { importLaw } from "../lib/server/lawFetch";
 import { scanInboxDir } from "../lib/server/inbox";
+import { routine } from "../lib/server/routine";
 import { parseMsg, msgText } from "../lib/server/msg";
 import { inboxEvent, inboxMatches, inboxTitle } from "../lib/inbox";
 import { imageForClaude, pdfPageImages, pdfText, type PageImage } from "../lib/server/pdf";
@@ -46,7 +47,8 @@ Użytkownik ogląda tablicę na żywo (http://127.0.0.1:3200), więc zmieniaj da
 Jak pracować:
 - Zacznij od get_overview: co jest po terminie, co się zbliża, co czeka na analizę, gdzie brakuje terminu.
 - „Co nowego?”: get_overview, potem przygotuj brakujące projekty: dla każdej sprawy z listy „Do przygotowania” wywołaj
-  suggest_reply, popraw tekst i zapisz save_draft. Odpowiedzi do analizy przeczytaj i zapisz save_analysis. Na koniec
+  suggest_reply, popraw tekst i zapisz save_draft. Po przekroczonym terminie Cerber sam zapisuje projekt ponaglenia lub
+  skargi: przeczytaj go (get_draft), dopracuj i zapisz save_draft z jego draft_id, nie twórz drugiego. Odpowiedzi do analizy przeczytaj i zapisz save_analysis. Na koniec
   krótkie podsumowanie: co wysłać dziś, co czeka, czego brakuje. Niczego nie wysyłaj za użytkownika.
 - Skrzynka (get_inbox): e-maile, skany i zdjęcia z telefonu czekające na przypisanie. Przeczytaj, zaproponuj sprawę i daty,
   zapytaj użytkownika i zapisz file_inbox (istniejąca sprawa) albo start_case z inbox_id (nowy problem).
@@ -197,12 +199,13 @@ function inboxLine(db: Db, x: InboxItem): string {
 }
 
 tool("get_overview", "Przegląd: sprawy po terminie, zbliżające się terminy, odpowiedzi do analizy, sprawy bez terminu.", {}, async () => {
-  await scanInboxDir();
+  const { prepared } = await routine();
   const db = await readDb();
   const t = today();
   const open = db.cases.filter((c) => c.stage !== "closed");
   const rows = open.map((c) => ({ c, s: caseStatus(c, t) })).sort((a, b) => caseRank(a.c, a.s) - caseRank(b.c, b.s));
   const lines = [`Dziś: ${formatDate(t)}. Otwarte sprawy: ${open.length}, zamknięte: ${db.cases.length - open.length}.`, ""];
+  if (prepared.length) lines.push(`Termin minął, więc Cerber przygotował projekty (do sprawdzenia, nic nie wysłano): ${prepared.map((x) => `#${x.caseId} „${x.title}”`).join(", ")}.`, "");
   const group = (title: string, pick: (s: ReturnType<typeof caseStatus>) => boolean) => {
     const g = rows.filter((r) => pick(r.s));
     if (g.length) lines.push(`## ${title}`, ...g.map((r) => `- ${caseLine(r.c, t)}`), "");

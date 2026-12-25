@@ -183,7 +183,7 @@ describe("MCP server", () => {
 
     await call("send_draft", { case_id: id, draft_id: draft, date: "2026-01-05", reply_deadline: { days: 14, basis: "manual" } });
     expect((await call("get_case", { case_id: id })).text).toContain("Bez potwierdzenia złożenia");
-    expect((await call("get_overview")).text).toMatch(/Pilne[\s\S]*Do przygotowania/);
+    expect((await call("get_overview")).text).toMatch(/Cerber przygotował projekty[\s\S]*„Ponaglenie: Iskrząca lampa”[\s\S]*Pilne[\s\S]*Projekty pism do wysłania/);
     expect((await call("suggest_reply", { case_id: id })).text).toContain("PONAGLENIE");
 
     expect((await call("set_organ_rule", { organ: "council", reply: { months: 3, days: 14, source: "Statut § 24" } })).text).toContain("3 mies. + 14 dni");
