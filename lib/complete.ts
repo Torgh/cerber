@@ -4,12 +4,14 @@
  */
 import { lastReply } from "./filing";
 import { fold } from "./rules";
-import { guessTopic } from "./topics";
+import { guessTopic, guessUrgent, topicByKey } from "./topics";
 import { OUTGOING_KINDS, type Addressee, type AnalysisPoint, type Case, type CaseEvent, type Decision, type Gap, type Signer } from "./types";
 
 export interface Missing {
   /** The proposed topic, when the case has none. */
   topic?: string;
+  /** Nobody said yet whether it is urgent, and the words or the topic point to a danger. */
+  urgent?: boolean;
   letters: { event: CaseEvent; guess?: Addressee }[];
   /** The last reply: who signed it, what it decides, and why its points are open. */
   reply?: { event: CaseEvent; signer?: { guess?: Signer }; decision?: { guess?: Decision }; points: { index: number; point: string; note?: string; guess?: Gap }[] };
@@ -59,5 +61,6 @@ export function missingData(c: Case): Missing {
     if (r.signer || r.decision || points.length) reply = r;
   }
   const topic = c.topic ? undefined : guessTopic(c.title, c.description).key;
-  return { topic, letters, reply, count: (topic ? 1 : 0) + letters.length + (reply ? (reply.signer ? 1 : 0) + (reply.decision ? 1 : 0) + reply.points.length : 0) };
+  const urgent = (c.urgent === undefined && c.stage !== "closed" && guessUrgent(topicByKey(c.topic ?? topic)!, c.title, c.description)) || undefined;
+  return { topic, urgent, letters, reply, count: (topic ? 1 : 0) + (urgent ? 1 : 0) + letters.length + (reply ? (reply.signer ? 1 : 0) + (reply.decision ? 1 : 0) + reply.points.length : 0) };
 }

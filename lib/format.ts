@@ -147,6 +147,7 @@ export function caseText(c: Case, today: string, db?: Db): string {
         "",
         `⚑ Brakuje danych (zapytaj użytkownika i zapisz complete_case): ${[
           todo.topic && `temat (prawdopodobnie ${todo.topic})`,
+          todo.urgent && "czy sprawa jest pilna (opis lub temat wskazuje na zagrożenie)",
           todo.letters.length && `adresaci pism: ${todo.letters.map((x) => `${x.event.id}${x.guess ? ` (${x.guess}?)` : ""}`).join(", ")}`,
           todo.reply?.signer && `podpis pod odpowiedzią ${todo.reply.event.id}`,
           todo.reply?.decision && `rozstrzygnięcie w ${todo.reply.event.id}${todo.reply.decision.guess ? ` (${todo.reply.decision.guess}?)` : ""}`,

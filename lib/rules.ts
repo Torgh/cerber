@@ -114,24 +114,45 @@ export interface RulesHit {
   ref: string;
   text: string;
   score: number;
+  /** 0–1: how much of the query, by weight, the paragraph contains. A word found nowhere counts against every one. */
+  coverage: number;
+  /** Words of the query found here and in few other paragraphs. */
+  telling: number;
+  /** How many words of the query say what it is about. */
+  subject: number;
 }
+
+/** Words that ask, link or address, and say nothing about the subject. */
+const EMPTY_WORDS = new Set("kto kogo komu czym jak jaki jaka jakie jakim ile kiedy gdzie czy dla oraz jest byl byla bylo byly nie tak ale ktory ktora ktore ktorych tego tej tym ten sie przez przy pod nad lub albo moj moja moje mojej mojego prosze sprawa sprawy sprawie podac podanie wyjasnic wyjasnienie informacja informacje dlaczego".split(" "));
 
 export function searchRules(docs: RulesDoc[], query: string, limit = 8, includeOld = false): RulesHit[] {
   const terms = [...new Set(fold(query).split(/[^a-z0-9§]+/).filter((w) => w.length >= 3).map(stem))];
+  const empty = new Set([...EMPTY_WORDS].map(stem));
   const refs = new Set([...query.matchAll(new RegExp(`(?:§|art\\.?)\\s*\\d+[a-z]{0,2}(?![a-z])(?:[${SUP_CLASS}]+|\\[\\w+\\]|\\^\\w+)?`, "gi"))].map((m) => canonRef(m[0])));
   const hits: RulesHit[] = [];
   const all = docs.filter((d) => !d.supersededBy || includeOld).flatMap((doc) => doc.sections.map((s) => ({ doc, s, hay: ` ${fold(s.text).replace(/[^a-z0-9§]+/g, " ")}` })));
   // A word found in every paragraph says little; one found in a few says which paragraph it is.
-  const weight = terms.map((term) => Math.log((all.length + 1) / (all.filter((x) => x.hay.includes(` ${term}`)).length + 0.5)));
+  const df = terms.map((term) => all.filter((x) => x.hay.includes(` ${term}`)).length);
+  const weight = df.map((n) => Math.log((all.length + 1) / (n + 0.5)));
+  const subject = terms.map((term) => !empty.has(term));
+  const total = weight.reduce((s, w, i) => s + (subject[i] ? Math.max(0, w) : 0), 0);
+  const subjects = subject.filter(Boolean).length;
+  const rare = Math.max(1, all.length * 0.12);
   for (const { doc, s, hay } of all) {
     let score = 0;
+    let covered = 0;
+    let telling = 0;
     terms.forEach((term, i) => {
       const n = hay.split(` ${term}`).length - 1;
-      if (n) score += weight[i] * (1 + Math.min(n, 5) * 0.2);
+      if (!n) return;
+      score += weight[i] * (1 + Math.min(n, 5) * 0.2);
+      if (!subject[i]) return;
+      covered += Math.max(0, weight[i]);
+      if (df[i] <= rare) telling++;
     });
     score /= Math.sqrt(1 + hay.length / 6000); // long paragraphs mention everything
     if (refs.has(canonRef(s.ref))) score += 10;
-    if (score > 0) hits.push({ docId: doc.id, docTitle: doc.title, ref: s.ref, text: s.text, score });
+    if (score > 0) hits.push({ docId: doc.id, docTitle: doc.title, ref: s.ref, text: s.text, score, coverage: total ? covered / total : 0, telling, subject: subjects });
   }
   return hits.sort((a, b) => b.score - a.score).slice(0, limit);
 }

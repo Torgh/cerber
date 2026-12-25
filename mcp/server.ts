@@ -265,6 +265,7 @@ tool(
   {
     case_id: z.number().int(),
     topic: z.enum(TOPICS.map((t) => t.key) as [string, ...string[]]).optional().describe(TOPICS.map((t) => `${t.key} = ${t.label}`).join("; ")),
+    urgent: z.boolean().optional().describe("Zagrożenie dla ludzi lub mienia; false = nie jest pilna"),
     addressees: z.array(z.object({ event_id: z.string(), addressee: z.enum(["admin", "board", "council", "assembly"]) })).optional(),
     reply: z
       .object({
@@ -275,7 +276,7 @@ tool(
       })
       .optional(),
   },
-  async ({ case_id, topic, addressees, reply }) => {
+  async ({ case_id, topic, urgent, addressees, reply }) => {
     const t = today();
     const c = await mutate((db) =>
       ops.completeCase(
@@ -283,6 +284,7 @@ tool(
         case_id,
         {
           topic,
+          urgent,
           addressees: Object.fromEntries((addressees ?? []).map((a) => [a.event_id, a.addressee])),
           reply: reply && { eventId: reply.event_id, signer: reply.signer, decision: reply.decision, gaps: Object.fromEntries((reply.gaps ?? []).map((g) => [g.point, g.gap])) },
         },

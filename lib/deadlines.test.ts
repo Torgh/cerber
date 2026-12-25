@@ -172,6 +172,6 @@ describe("letters without a deadline and urgent cases", () => {
     ops.addDraft(db, u.id, "x", "y");
     expect(rank(u)).toBeLessThan(rank(c));
     ops.updateCase(db, u.id, { urgent: false });
-    expect(u.urgent).toBeUndefined();
+    expect(u.urgent).toBe(false);
   });
 });

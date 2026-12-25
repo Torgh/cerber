@@ -68,6 +68,17 @@ describe("what a report is about", () => {
     ["Zerwana barierka na schodach", "structure"],
     ["Winda nie działa", "equipment"],
     ["Hałas u sąsiada w nocy", "noise"],
+    ["Kałuża w piwnicy", "leak"],
+    ["Śmieci nie wywiezione", "waste"],
+    ["Przepełniona altana śmietnikowa", "waste"],
+    ["Porzucony wrak na parkingu", "vehicle"],
+    ["Rozbita szyba na klatce", "doors"],
+    ["Zepsute drzwi wejściowe do klatki", "doors"],
+    ["Winda: drzwi się nie domykają", "equipment"],
+    ["Zgoda na wymianę okien", "consent"],
+    ["Plac zabaw, urwana huśtawka", "playground"],
+    ["Koszty nieruchomości", "funds"],
+    ["Brudna klatka schodowa", "cleaning"],
     ["Coś innego", "other"],
   ])("%s → %s", (title, key) => expect(guessTopic(title).key).toBe(key));
 
@@ -87,6 +98,21 @@ describe("what a report is about", () => {
     // A word from every paragraph does not outweigh the one that tells them apart.
     expect(searchRules(db.rules, "spółdzielnia wnioski winda")[0].ref).toBe("§ 2");
     expect(pointSupport(db.rules, topicByKey("equipment")!, "Awaria windy").map((x) => x.cite)).toContain("Regulamin § 2");
+  });
+});
+
+describe("rules for a point", () => {
+  const db = emptyDb();
+  const filler = Array.from({ length: 20 }, (_, i) => `§ ${i + 10}. Postanowienie porządkowe numer ${i}.`).join("\n");
+  addRules(db, "Regulamin wody", `§ 1. Odczyt wodomierzy wykonuje osoba upoważniona, w obecności lokatora.\n§ 2. Ekspertyzę wodomierza zleca Spółdzielnia na wniosek lokatora, a jej koszt pokrywa strona, której racji nie potwierdzono.\n${filler}`);
+  const cites = (point: string) => pointSupport(db.rules, topicByKey("vehicle")!, point).map((x) => x.cite);
+
+  it("offers the paragraph about the point", () => expect(cites("Koszt ekspertyzy wodomierza")).toEqual(["Regulamin wody § 2"]));
+
+  it("offers nothing when a paragraph shares only a passing word", () => {
+    expect(cites("Kto wykonał oględziny pojazdu")).toEqual([]);
+    expect(cites("Dlaczego nie ma odpowiedzi")).toEqual([]);
+    expect(ownRules(db.rules, topicByKey("vehicle")!, "Wrak na parkingu, osoba nieznana")).toEqual([]);
   });
 });
 
@@ -236,6 +262,18 @@ describe("older cases", () => {
     expect(c.deadlines.filter((d) => d.appeal)).toEqual([]);
     ops.completeCase(db, c.id, { reply: { eventId: event.id, decision: "refused" } }, "2026-09-12");
     expect(c.deadlines.filter((d) => d.appeal)).toMatchObject([{ due: "2026-09-24" }]);
+  });
+
+  it("asks once whether an older case is urgent", () => {
+    const db = emptyDb();
+    const c = ops.createCase(db, { title: "Przepalona oprawa", category: "defect", topic: "electric" });
+    expect(missingData(c)).toMatchObject({ urgent: true, count: 1 });
+    expect(caseText(c, TODAY, db)).toContain("czy sprawa jest pilna");
+    ops.completeCase(db, c.id, { urgent: false }, TODAY);
+    expect(missingData(c).count).toBe(0);
+    ops.completeCase(db, c.id, { urgent: true }, TODAY);
+    expect(c.urgent).toBe(true);
+    expect(missingData(ops.createCase(db, { title: "Brudna klatka", category: "complaint", topic: "cleaning" })).count).toBe(0);
   });
 
   it("saves nothing when a part is wrong", () => {

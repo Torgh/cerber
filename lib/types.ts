@@ -296,6 +296,7 @@ export interface Case {
   description?: string;
   stage: Stage;
   /** A danger to people or property: first on the list. */
+  /** A danger to people or property. False: the user said it is not; undefined: nobody decided. */
   urgent?: boolean;
   /** The kind of problem picked in the new-case form (lib/topics.ts). */
   topic?: string;
