@@ -1251,34 +1251,117 @@ label.field :is(input, select, textarea) {
   gap: 8px;
 }
 
-/* drafts */
-.draft {
-  border-top: 1px solid var(--line);
+/* one letter on the whole width of the case */
+.letter-head {
+  position: relative;
+  padding-right: 44px; /* room for "⋯" */
 }
 
-.draft:first-of-type {
-  border-top: 0;
+.letter-head h1 {
+  margin: 2px 0 4px;
+  font-size: 24px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
-.draft summary {
-  padding: 10px 0;
-  cursor: pointer;
-  display: flex;
-  gap: 8px;
-  align-items: center;
+.letter-head h1:focus {
+  outline: none; /* only moves the reading place here */
 }
 
-.draft pre {
+.letter-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 24px;
+  align-items: start;
+}
+
+.paper {
+  justify-self: center;
+  width: 100%;
+  max-width: 760px;
+  min-height: 60vh;
+  padding: clamp(20px, 6%, 56px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.08);
+  font-size: 15px;
+  line-height: 1.6;
   white-space: pre-wrap;
-  font: inherit;
-  font-size: 13px;
-  margin: 0 0 10px;
-  padding: 12px;
-  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+
+.paper mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--soon-soft);
+  color: var(--soon);
+}
+
+.letter-side,
+.letter-side .panel {
+  display: grid;
+  gap: 12px;
+}
+
+.letter-side :is(h2, p) {
+  margin: 0;
+}
+
+.letter-side h2 {
+  font-size: 15px;
+}
+
+.letter-side .checks {
+  margin: 0;
+}
+
+@media (max-width: 1100px) {
+  .letter-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* a scan beside the form about it */
+.viewer {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+
+.viewer-page {
+  min-height: 0;
+  overflow: auto;
   border: 1px solid var(--line);
   border-radius: 8px;
-  max-height: 360px;
-  overflow: auto;
+  background: var(--panel);
+}
+
+.viewer-page img {
+  display: block;
+  width: 100%;
+}
+
+.viewer-page img.large {
+  width: 200%;
+}
+
+.viewer-page iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.viewer-page p {
+  padding: 12px;
+}
+
+.btn[aria-pressed="true"] {
+  border-color: var(--info);
+  color: var(--info-text);
 }
 
 .checks {
@@ -1432,21 +1515,35 @@ ul.more-body {
   box-shadow: 0 20px 50px rgb(0 0 0 / 0.35);
 }
 
-.modal.wide {
-  width: min(860px, 100%);
+.split-form {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-width: 0;
 }
 
-.reader {
-  margin: 0;
-  padding: 24px clamp(16px, 5vw, 48px);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  font-family: inherit;
-  font-size: 15px;
-  line-height: 1.6;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+/* The scan stays in place while the form scrolls. */
+.modal.split {
+  width: min(1240px, 100%);
+  height: calc(100dvh - 32px);
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 12px 20px;
+  overflow: hidden;
+}
+
+.modal.split > h2 {
+  grid-column: 1 / -1;
+}
+
+.modal.split > .split-form {
+  overflow-y: auto;
+  padding: 0 4px 2px;
+}
+
+@media (max-width: 900px) {
+  .modal.split {
+    grid-template: auto 38dvh minmax(0, 1fr) / minmax(0, 1fr);
+  }
 }
 
 .modal h2 {

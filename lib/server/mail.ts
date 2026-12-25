@@ -58,7 +58,7 @@ export async function sendMail(account: MailAccount, to: string[], raw: string):
     if (e.code === "EAUTH") throw new OpError("Serwer poczty odrzucił logowanie. Sprawdź CERBER_SMTP_USER i CERBER_SMTP_PASSWORD (Gmail wymaga hasła aplikacji). Nic nie wysłano.", 502);
     if (e.responseCode || NOT_SENT.has(e.code ?? "") || e.originalCode === "ECONNREFUSED") throw new OpError(`Nie wysłano: ${e.responseCode ? `serwer poczty odmówił (${e.responseCode})` : "brak połączenia z serwerem poczty"}.`, 502);
     // The connection broke: the server may have taken the message just before.
-    throw new OpError("Połączenie z serwerem poczty zostało przerwane i nie wiadomo, czy pismo wyszło. Sprawdź folder Wysłane, zanim wyślesz je ponownie; jeśli tam jest, użyj przycisku Wysłane.", 502);
+    throw new OpError("Połączenie z serwerem poczty zostało przerwane i nie wiadomo, czy pismo wyszło. Sprawdź folder Wysłane, zanim wyślesz je ponownie; jeśli tam jest, użyj przycisku „Oznacz jako wysłane”.", 502);
   } finally {
     transport.close();
   }

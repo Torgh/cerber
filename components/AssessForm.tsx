@@ -3,7 +3,8 @@ import { useState } from "react";
 import { askedPoints } from "@/lib/assess";
 import { formatDate } from "@/lib/dates";
 import { DECISION_LABEL, GAP_LABEL, SIGNER_LABEL, type Case, type CaseEvent, type Decision, type Gap, type Signer } from "@/lib/types";
-import { action, fileUrl } from "./api";
+import { action } from "./api";
+import { FileViewer } from "./FileViewer";
 import { CancelButton, Modal, useSubmit } from "./forms";
 
 type Answer = "yes" | "partly" | Gap;
@@ -94,105 +95,97 @@ export function AssessForm({ c, e, onClose, onSaved }: { c: Case; e: CaseEvent; 
     });
 
   return (
-    <Modal title="Oceń odpowiedź" onClose={onClose}>
-      <p className="muted" style={{ marginTop: 0 }}>
-        {e.title}, otrzymano {formatDate(e.date)}. Wypełnij tyle, ile wiesz. Od tego zależy, jakie pismo Cerber zaproponuje dalej. Pusty formularz oznacza odpowiedź jako przeczytaną.
-      </p>
-      {e.files.length > 0 && (
-        <div className="files" style={{ marginTop: 0 }}>
-          {e.files.map((f) => (
-            <span key={f.id} className="file">
-              <a href={fileUrl(f.id)} target="_blank" rel="noreferrer">
-                {f.name}
-              </a>
-            </span>
+    <Modal title="Oceń odpowiedź" onClose={onClose} size={e.files.length ? "split" : undefined}>
+      {e.files.length > 0 && <FileViewer files={e.files} />}
+      <div className="split-form">
+        <p className="muted" style={{ marginTop: 0 }}>
+          {e.title}, otrzymano {formatDate(e.date)}. Wypełnij tyle, ile wiesz. Od tego zależy, jakie pismo Cerber zaproponuje dalej. Pusty formularz oznacza odpowiedź jako przeczytaną.
+        </p>
+        <fieldset>
+          <legend>Czego żądałem i co mi odpowiedziano</legend>
+          {rows.map((r) => (
+            <div key={r.key} className="point-row">
+              <input type="text" aria-label="Punkt" value={r.point} placeholder="np. termin naprawy" onChange={(x) => patchRow(r.key, { point: x.target.value })} />
+              <select aria-label={`Ocena: ${r.point || "nowy punkt"}`} value={r.answer} onChange={(x) => patchRow(r.key, { answer: x.target.value as Row["answer"] })}>
+                <option value="">wybierz ocenę</option>
+                {ANSWERS.map(([k, l]) => (
+                  <option key={k} value={k}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className="file-x" aria-label={`Usuń punkt ${r.point}`} onClick={() => setRows((all) => all.filter((x) => x.key !== r.key))}>
+                ✕
+              </button>
+            </div>
           ))}
-        </div>
-      )}
-      <fieldset>
-        <legend>Czego żądałem i co mi odpowiedziano</legend>
-        {rows.map((r) => (
-          <div key={r.key} className="point-row">
-            <input type="text" aria-label="Punkt" value={r.point} placeholder="np. termin naprawy" onChange={(x) => patchRow(r.key, { point: x.target.value })} />
-            <select aria-label={`Ocena: ${r.point || "nowy punkt"}`} value={r.answer} onChange={(x) => patchRow(r.key, { answer: x.target.value as Row["answer"] })}>
-              <option value="">wybierz ocenę</option>
-              {ANSWERS.map(([k, l]) => (
+          <button type="button" className="btn small" style={{ justifySelf: "start" }} onClick={() => setRows((all) => [...all, { key: newKey(), point: "", answer: "" }])}>
+            + Punkt
+          </button>
+          {unanswered > 0 && <div className="muted">Punkty bez oceny nie zostaną zapisane: {unanswered}.</div>}
+        </fieldset>
+        <div className="row">
+          <label className="field">
+            <span>Co rozstrzyga</span>
+            <select value={decision} onChange={(x) => setDecision(x.target.value as Decision | "")}>
+              <option value="">nie wiem</option>
+              {(Object.keys(DECISION_LABEL) as Decision[]).map((k) => (
                 <option key={k} value={k}>
-                  {l}
+                  {DECISION_LABEL[k]}
                 </option>
               ))}
             </select>
-            <button type="button" className="file-x" aria-label={`Usuń punkt ${r.point}`} onClick={() => setRows((all) => all.filter((x) => x.key !== r.key))}>
-              ✕
-            </button>
-          </div>
-        ))}
-        <button type="button" className="btn small" style={{ justifySelf: "start" }} onClick={() => setRows((all) => [...all, { key: newKey(), point: "", answer: "" }])}>
-          + Punkt
-        </button>
-        {unanswered > 0 && <div className="muted">Punkty bez oceny nie zostaną zapisane: {unanswered}.</div>}
-      </fieldset>
-      <div className="row">
+          </label>
+          <label className="field">
+            <span>Kto podpisał</span>
+            <select value={signer} onChange={(x) => setSigner(x.target.value as Signer | "")}>
+              <option value="">nie wiem</option>
+              {(Object.keys(SIGNER_LABEL) as Signer[]).map((k) => (
+                <option key={k} value={k}>
+                  {SIGNER_LABEL[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="row">
+          <label className="field">
+            <span>Podpis jak na piśmie</span>
+            <input type="text" value={signedBy} placeholder="np. Prezes Zarządu" onChange={(x) => setSignedBy(x.target.value)} />
+          </label>
+          <YesNoSelect label="Jest pouczenie o odwołaniu" value={appeal} onChange={setAppeal} />
+          <YesNoSelect label="Jest uzasadnienie" value={reasons} onChange={setReasons} />
+        </div>
+        {(decision === "refused" || decision === "partly") && (signer === "board" || signer === "council") && (
+          <div className="muted">To odmowa organu. Jeśli w Regulaminach zapisano czas na odwołanie, Cerber doda Twój termin.</div>
+        )}
+        <fieldset>
+          <legend>Co i do kiedy obiecano</legend>
+          {promises.map((p) => (
+            <div key={p.key} className="point-row">
+              <input type="text" aria-label="Obietnica" value={p.label} placeholder="np. wymiana pionu" onChange={(x) => patchPromise(p.key, { label: x.target.value })} />
+              <input type="date" aria-label="Termin obietnicy" value={p.due} onChange={(x) => patchPromise(p.key, { due: x.target.value })} />
+              <button type="button" className="file-x" aria-label={`Usuń obietnicę ${p.label}`} onClick={() => setPromises((all) => all.filter((x) => x.key !== p.key))}>
+                ✕
+              </button>
+            </div>
+          ))}
+          <button type="button" className="btn small" style={{ justifySelf: "start" }} onClick={() => setPromises((all) => [...all, { key: newKey(), label: "", due: "" }])}>
+            + Obietnica
+          </button>
+          {halfPromise && <div className="muted">Obietnica potrzebuje opisu i daty, żeby Cerber mógł jej pilnować.</div>}
+        </fieldset>
         <label className="field">
-          <span>Co rozstrzyga</span>
-          <select value={decision} onChange={(x) => setDecision(x.target.value as Decision | "")}>
-            <option value="">nie wiem</option>
-            {(Object.keys(DECISION_LABEL) as Decision[]).map((k) => (
-              <option key={k} value={k}>
-                {DECISION_LABEL[k]}
-              </option>
-            ))}
-          </select>
+          <span>Notatka dla siebie (nie trafia do pism)</span>
+          <textarea rows={3} value={summary} onChange={(x) => setSummary(x.target.value)} />
         </label>
-        <label className="field">
-          <span>Kto podpisał</span>
-          <select value={signer} onChange={(x) => setSigner(x.target.value as Signer | "")}>
-            <option value="">nie wiem</option>
-            {(Object.keys(SIGNER_LABEL) as Signer[]).map((k) => (
-              <option key={k} value={k}>
-                {SIGNER_LABEL[k]}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <div className="row">
-        <label className="field">
-          <span>Podpis jak na piśmie</span>
-          <input type="text" value={signedBy} placeholder="np. Prezes Zarządu" onChange={(x) => setSignedBy(x.target.value)} />
-        </label>
-        <YesNoSelect label="Jest pouczenie o odwołaniu" value={appeal} onChange={setAppeal} />
-        <YesNoSelect label="Jest uzasadnienie" value={reasons} onChange={setReasons} />
-      </div>
-      {(decision === "refused" || decision === "partly") && (signer === "board" || signer === "council") && (
-        <div className="muted">To odmowa organu. Jeśli w Regulaminach zapisano czas na odwołanie, Cerber doda Twój termin.</div>
-      )}
-      <fieldset>
-        <legend>Co i do kiedy obiecano</legend>
-        {promises.map((p) => (
-          <div key={p.key} className="point-row">
-            <input type="text" aria-label="Obietnica" value={p.label} placeholder="np. wymiana pionu" onChange={(x) => patchPromise(p.key, { label: x.target.value })} />
-            <input type="date" aria-label="Termin obietnicy" value={p.due} onChange={(x) => patchPromise(p.key, { due: x.target.value })} />
-            <button type="button" className="file-x" aria-label={`Usuń obietnicę ${p.label}`} onClick={() => setPromises((all) => all.filter((x) => x.key !== p.key))}>
-              ✕
-            </button>
-          </div>
-        ))}
-        <button type="button" className="btn small" style={{ justifySelf: "start" }} onClick={() => setPromises((all) => [...all, { key: newKey(), label: "", due: "" }])}>
-          + Obietnica
-        </button>
-        {halfPromise && <div className="muted">Obietnica potrzebuje opisu i daty, żeby Cerber mógł jej pilnować.</div>}
-      </fieldset>
-      <label className="field">
-        <span>Notatka dla siebie (nie trafia do pism)</span>
-        <textarea rows={3} value={summary} onChange={(x) => setSummary(x.target.value)} />
-      </label>
-      {error && <div className="error">{error}</div>}
-      <div className="actions">
-        <CancelButton />
-        <button className="btn primary" disabled={busy || halfPromise} onClick={save}>
-          Zapisz ocenę
-        </button>
+        {error && <div className="error">{error}</div>}
+        <div className="actions">
+          <CancelButton />
+          <button className="btn primary" disabled={busy || halfPromise} onClick={save}>
+            Zapisz ocenę
+          </button>
+        </div>
       </div>
     </Modal>
   );

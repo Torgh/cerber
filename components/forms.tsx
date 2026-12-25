@@ -61,7 +61,7 @@ export function Modal({
   onClose,
   onFiles,
   initiallyDirty = false,
-  wide = false,
+  size,
   children,
 }: {
   title: string;
@@ -69,8 +69,8 @@ export function Modal({
   /** Takes files dropped on the dialog. */
   onFiles?: (files: File[]) => void;
   initiallyDirty?: boolean;
-  /** For reading a letter. */
-  wide?: boolean;
+  /** "split": something to look at beside the form. */
+  size?: "split";
   children: React.ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -82,7 +82,7 @@ export function Modal({
 
   useEffect(() => {
     const el = box.current!;
-    if (!el.contains(document.activeElement)) (el.querySelector<HTMLElement>("input:not(:disabled), select:not(:disabled), textarea") ?? el).focus();
+    if (!el.contains(document.activeElement)) (el.querySelector<HTMLElement>("input[type=radio]:checked, input:not(:disabled):not([type=radio]), select:not(:disabled), textarea") ?? el).focus();
     return () => {
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
@@ -119,7 +119,7 @@ export function Modal({
     >
       <div
         ref={box}
-        className={`modal${wide ? " wide" : ""}`}
+        className={`modal${size ? ` ${size}` : ""}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
