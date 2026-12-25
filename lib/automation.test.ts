@@ -234,6 +234,10 @@ describe("one way up", () => {
     expect(nextStep(c, caseStatus(c, TODAY))).toMatchObject({ primary: { type: "compose", variant: "inquiry" }, secondary: { type: "done", deadlineId: id } });
     const l = replyLetter(db, c, TODAY, { variant: "inquiry" });
     expect(l.body).toContain("Pytam o wynik przeglądu.");
+    // The points left open go in the same letter, and can be left out.
+    expect(l.body).toContain("otwarte pozostają też sprawy:\n1. Naprawa windy: Spółdzielnia odmówiła.");
+    expect(l.body).toContain("odpowiedź na piśmie na każdy z powyższych punktów");
+    expect(replyLetter(db, c, TODAY, { variant: "inquiry", points: [] }).body).not.toContain("otwarte pozostają");
     expect(l.meets).toBe(id);
     const d = ops.addDraft(db, c.id, l.title, l.body, l);
     expect(nextStep(c, caseStatus(c, TODAY))!.primary).toEqual({ type: "open-draft", label: "Otwórz projekt", draftId: d.id });

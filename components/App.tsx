@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { caseRank, caseStatus } from "@/lib/status";
+import type { StepAction } from "@/lib/nextStep";
 import type { Db } from "@/lib/types";
 import { demo, loadState } from "./api";
 import CaseList from "./CaseList";
@@ -18,8 +19,8 @@ export interface AppState {
   reload: () => Promise<void>;
   /** The folder with the cases and scans. */
   dataDir: string;
-  /** Shows a case, from any tab. */
-  openCase: (id: number) => void;
+  /** Shows a case, from any tab, and starts a step of it. */
+  openCase: (id: number, step?: StepAction) => void;
   /** Opens another tab at one of its sections. */
   openTab: (tab: "rules" | "stats", section: string) => void;
 }
@@ -32,6 +33,8 @@ function hashCase(): number | null {
 const THEME_LABEL = { system: "Motyw: jak w systemie", light: "Motyw: jasny", dark: "Motyw: ciemny" } as const;
 
 export default function App() {
+  const [start, setStart] = useState<{ id: number; step: StepAction } | null>(null);
+  const started = useCallback(() => setStart(null), []);
   const [state, setState] = useState<{ db: Db; today: string; dataDir: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"cases" | "rules" | "stats">("cases");
@@ -126,8 +129,9 @@ export default function App() {
   };
 
   if (!state) return <div className="empty">{error ? <p className="error">{error}</p> : "Ładowanie…"}</div>;
-  const openCase = (id: number) => {
+  const openCase: AppState["openCase"] = (id, step) => {
     setTab("cases");
+    setStart(step ? { id, step } : null);
     select(id);
   };
   const openTab: AppState["openTab"] = (to, section) => {
@@ -184,7 +188,7 @@ export default function App() {
           <section className="detail">
             {error && <div className="error">{error}</div>}
             {current ? (
-              <CaseView key={current.id} app={app} c={current} onBack={() => select(null)} />
+              <CaseView key={current.id} app={app} c={current} start={start?.id === current.id ? start.step : undefined} onStarted={started} onBack={() => select(null)} />
             ) : state.db.cases.length ? (
               <TodayView app={app} rows={rows} />
             ) : (

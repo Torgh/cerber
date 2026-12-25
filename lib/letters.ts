@@ -308,10 +308,12 @@ export function replyLetter(db: LetterDb, c: Case, today: string, o: ReplyOption
   if (o.variant === "inquiry") {
     const task = askTask(c, today);
     const about = task && /^\s*(?:zapyta\S*|spyta\S*)\s+o\s+(.+)$/i.exec(task.label)?.[1];
+    // One letter instead of two: the question, and what the last reply left open.
+    const open = reply ? pointParagraphs(reply, 0, o.points, o.pointBasis) : [];
     const l = make("Pytanie o stan sprawy", "letter", mine?.addressee && mine.addressee !== "external" ? mine.addressee : "board", {
       heading: "Wniosek o informację",
-      paragraphs: [`${about ? `Pytam o ${about.replace(/[.\s]+$/, "")}.` : "Pytam o: [napisz, o co pytasz]."}${reply ? ` Nawiązuję do Państwa pisma z ${ref(reply)}.` : ""}`],
-      demands: [`pisemną informację, co zrobiono w tej sprawie, z datami i sygnaturami pism${within}`, "podanie przewidywanego terminu jej zakończenia"],
+      paragraphs: [`${about ? `Pytam o ${about.replace(/[.\s]+$/, "")}.` : "Pytam o: [napisz, o co pytasz]."}${reply ? ` Nawiązuję do Państwa pisma z ${ref(reply)}.` : ""}`, ...(open.length ? [`W tym piśmie otwarte pozostają też sprawy:\n${open.join("\n")}`] : [])],
+      demands: [`pisemną informację, co zrobiono w tej sprawie, z datami i sygnaturami pism${within}`, ...(open.length ? ["odpowiedź na piśmie na każdy z powyższych punktów"] : []), "podanie przewidywanego terminu jej zakończenia"],
       closing: deadlineSentence(db, c.category, "letter", "board").slice(o.days ? 1 : 0),
     });
     return task ? { ...l, meets: task.id } : l;
