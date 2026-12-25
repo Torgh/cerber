@@ -46,7 +46,10 @@ function organEmail(db: Pick<Db, "coop">, to: Addressee | undefined): string | u
 }
 
 /** One bare address, safe to put in a header. */
-export const validEmail = (x: string) => /^[^\s@<>,;:"\\()[\]]+@[^\s@<>,;:"\\()[\]]+\.[^\s@<>,;:"\\()[\]]+$/.test(x);
+export function validEmail(x: string): boolean {
+  const [name, domain, ...more] = x.split("@");
+  return !!name && !!domain && !more.length && !/[\s<>,;:"\\()[\]]/.test(x) && domain.includes(".") && domain.split(".").every(Boolean);
+}
 
 /** Changes with every edit of the draft: what the user confirmed is what goes out. */
 export const draftVersion = (d: Draft) => `${d.editedAt ?? d.at}/${d.body.length}/${d.files?.map((f) => f.id).join(",") ?? ""}`;
