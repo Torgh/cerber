@@ -12,7 +12,7 @@ function apply(t: Theme) {
 }
 
 /** System / light / dark, remembered in this browser (layout.tsx applies it before the first paint). */
-export function useTheme(): [Theme, () => void] {
+export function useTheme(): [Theme, (t: Theme) => void] {
   const [theme, setTheme] = useState<Theme>("system");
   useEffect(() => {
     let saved: Theme = "system";
@@ -23,16 +23,13 @@ export function useTheme(): [Theme, () => void] {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reading browser storage after hydration
     setTheme(saved);
   }, []);
-  const cycle = useCallback(() => {
-    setTheme((t) => {
-      const next: Theme = t === "system" ? "light" : t === "light" ? "dark" : "system";
-      apply(next);
-      try {
-        if (next === "system") localStorage.removeItem(KEY);
-        else localStorage.setItem(KEY, next);
-      } catch {}
-      return next;
-    });
+  const choose = useCallback((next: Theme) => {
+    apply(next);
+    setTheme(next);
+    try {
+      if (next === "system") localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, next);
+    } catch {}
   }, []);
-  return [theme, cycle];
+  return [theme, choose];
 }

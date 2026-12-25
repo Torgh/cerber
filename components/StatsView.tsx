@@ -1,12 +1,9 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { formatDate, plDays, plural } from "@/lib/dates";
-import { personText } from "@/lib/format";
 import { stats, type Summary } from "@/lib/stats";
-import type { Person } from "@/lib/types";
 import type { AppState } from "./App";
 import { CaseLink } from "./CaseLink";
-import { PersonForm } from "./forms";
 
 function Tile({ n, label, tone }: { n: string; label: string; tone?: "late" | "ok" | "soon" }) {
   return (
@@ -63,16 +60,13 @@ function Table({ title, rows }: { title: string; rows: { name: string; s: Summar
 }
 
 export default function StatsView({ app }: { app: AppState }) {
-  const { db, today, reload } = app;
+  const { db, today } = app;
   const s = useMemo(() => stats(db, today), [db, today]);
-  const [person, setPerson] = useState<Person | "new" | null>(null);
   const t = s.total;
   return (
     <section className="rules">
       <div className="detail-inner">
-        <h2 className="label" style={{ margin: 0 }}>
-          Jak odpowiada spółdzielnia
-        </h2>
+        <h1 className="page-title">Jak odpowiada spółdzielnia</h1>
         {!s.records.length ? (
           <p className="muted">Nie ma jeszcze pism z terminem ani z odpowiedzią.</p>
         ) : (
@@ -160,46 +154,7 @@ export default function StatsView({ app }: { app: AppState }) {
             </div>
           </>
         )}
-
-        <div id="setup-people" className="row" style={{ alignItems: "center", marginTop: 8 }}>
-          <h2 className="label" style={{ margin: 0, flex: 1 }}>
-            Osoby
-          </h2>
-          <button className="btn small" style={{ flex: "0 0 auto" }} onClick={() => setPerson("new")}>
-            + Osoba
-          </button>
-        </div>
-        <p className="muted" style={{ marginTop: 0 }}>
-          Kto pisze do spółdzielni. Niektóre wnioski (np. o kopie dokumentów) może złożyć tylko członek – przy piśmie widać, kto je wysłał.
-        </p>
-        {db.people.map((p) => (
-          <button key={p.id} className="card person" onClick={() => setPerson(p)}>
-            <strong>{personText(db, p)}</strong>
-            {p.note && <div className="muted">{p.note}</div>}
-          </button>
-        ))}
-        {db.people
-          .filter((p) => p.role === "proxy")
-          .map((p) => (
-            <p key={p.id} className="muted">
-              <a href={`/api/papers?proxy=${p.id}${p.proxyFor ? `&member=${p.proxyFor}` : ""}`} target="_blank" rel="noreferrer">
-                Wzór pełnomocnictwa: {p.name}
-              </a>{" "}
-              (do druku i własnoręcznego podpisu)
-            </p>
-          ))}
       </div>
-      {person && (
-        <PersonForm
-          person={person === "new" ? undefined : person}
-          people={db.people}
-          onClose={() => setPerson(null)}
-          onSaved={async () => {
-            setPerson(null);
-            await reload();
-          }}
-        />
-      )}
     </section>
   );
 }

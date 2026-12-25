@@ -21,14 +21,17 @@ import {
   type Addressee,
   type Case,
   type Category,
+  type Coop,
   type Db,
   type Draft,
   type EventKind,
   type ExcuseKey,
   type InboxItem,
   type Person,
+  type PersonRole,
   type RulesDoc,
 } from "@/lib/types";
+import { ask } from "./ask";
 import { action, downloadLaw, fileUrl, sendLetter, upload } from "./api";
 import { Checks } from "./Checks";
 import { CancelButton, Modal, useSubmit } from "./forms";
@@ -189,6 +192,9 @@ export function NewCase({ db: all, incoming, reload, onClose, onSaved }: { db: D
   /** The letter as Cerber wrote it, to tell the user's own changes from it. */
   const composed = useRef({ title: "", body: "" });
   const [downloading, setDownloading] = useState(false);
+  /** Who writes and to whom, asked here when nothing is saved yet. */
+  const [me, setMe] = useState({ name: "", address: "", role: "member" as PersonRole });
+  const [coop, setCoop] = useState({ name: "", address: "", city: "" });
   const { busy, error, run } = useSubmit();
 
   const guess = useMemo(() => guessTopic(title, facts), [title, facts]);
@@ -211,14 +217,23 @@ export function NewCase({ db: all, incoming, reload, onClose, onSaved }: { db: D
     if (!demands || TOPICS.some(untouched)) setDemands(demandsFor(topic, title, facts).join("\n"));
     setStep(2);
   };
-  const toStep3 = () => {
-    const l = firstLetter(db, {
+  const toStep3 = async () => {
+    const known = { ...db };
+    let from = senderId;
+    if (!db.people.length && me.name.trim()) {
+      const p = await action<Person>("savePerson", me);
+      known.people = [p];
+      setSenderId((from = p.id));
+    }
+    if (!db.coop && coop.name.trim()) known.coop = await action<Coop>("saveCoop", coop);
+    if (known.people !== db.people || known.coop !== db.coop) await reload();
+    const l = firstLetter(known, {
       title: title.trim(),
       category: cat,
       addressee: to,
       cc: to === "external" ? undefined : cc,
       authority: to === "external" ? authority : undefined,
-      senderId: senderId || undefined,
+      senderId: from || undefined,
       facts,
       demands: lines(demands),
       support: options.filter(isPicked),
@@ -229,7 +244,8 @@ export function NewCase({ db: all, incoming, reload, onClose, onSaved }: { db: D
     const edited = letter.title !== before.title || letter.body !== before.body;
     const same = fresh.title === before.title && fresh.body === before.body;
     // Going back and forth must not throw away what the user wrote into the letter.
-    if (!edited || (!same && confirm("Dane pisma się zmieniły, a jego treść poprawiono ręcznie. Ułożyć pismo od nowa? Ręczne poprawki przepadną. „Anuluj” zostawia Twoją treść."))) {
+    const anew = { title: "Ułożyć pismo od nowa?", text: "Dane pisma się zmieniły, a jego treść poprawiono ręcznie. Po ułożeniu od nowa ręczne poprawki przepadną.", yes: "Ułóż od nowa", no: "Zostaw moją treść" };
+    if (!edited || (!same && (await ask(anew)))) {
       composed.current = fresh;
       setLetter(fresh);
     }
@@ -346,8 +362,52 @@ export function NewCase({ db: all, incoming, reload, onClose, onSaved }: { db: D
         <>
           <div className="row">
             <AddresseeSelect value={to} onChange={setAddressee} />
-            <SenderSelect people={db.people} value={senderId} onChange={setSenderId} />
+            {db.people.length > 0 && <SenderSelect people={db.people} value={senderId} onChange={setSenderId} />}
           </div>
+          {!db.people.length && (
+            <fieldset>
+              <legend>Nadawca (zapisze się na stałe)</legend>
+              <div className="row">
+                <label className="field">
+                  <span>Imię i nazwisko</span>
+                  <input type="text" value={me.name} onChange={(e) => setMe({ ...me, name: e.target.value })} />
+                </label>
+                <label className="field">
+                  <span>Rola</span>
+                  <select value={me.role} onChange={(e) => setMe({ ...me, role: e.target.value as PersonRole })}>
+                    {(Object.keys(ROLE_LABEL) as PersonRole[]).map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_LABEL[r]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label className="field">
+                <span>Adres i kontakt</span>
+                <input type="text" value={me.address} placeholder="ulica, numer lokalu, kod i miejscowość, telefon lub e-mail" onChange={(e) => setMe({ ...me, address: e.target.value })} />
+              </label>
+            </fieldset>
+          )}
+          {!db.coop && (
+            <fieldset>
+              <legend>Spółdzielnia (zapisze się na stałe)</legend>
+              <div className="row">
+                <label className="field" style={{ flex: "2 1 240px" }}>
+                  <span>Nazwa</span>
+                  <input type="text" value={coop.name} onChange={(e) => setCoop({ ...coop, name: e.target.value })} />
+                </label>
+                <label className="field">
+                  <span>Miejscowość przy dacie</span>
+                  <input type="text" value={coop.city} onChange={(e) => setCoop({ ...coop, city: e.target.value })} />
+                </label>
+              </div>
+              <label className="field">
+                <span>Adres</span>
+                <input type="text" value={coop.address} onChange={(e) => setCoop({ ...coop, address: e.target.value })} />
+              </label>
+            </fieldset>
+          )}
           {to === "external" && (
             <label className="field">
               <span>Nazwa organu</span>
@@ -411,7 +471,7 @@ export function NewCase({ db: all, incoming, reload, onClose, onSaved }: { db: D
           </button>
         )}
         {step === 2 && (
-          <button className="btn primary" disabled={!lines(demands).length || (to === "external" && !authority.trim())} onClick={toStep3}>
+          <button className="btn primary" disabled={busy || !lines(demands).length || (to === "external" && !authority.trim())} onClick={() => run(toStep3)}>
             Dalej: pismo
           </button>
         )}
@@ -746,7 +806,7 @@ export function SendForm({ db, c, d, today, from, onClose, onSent }: { db: Db; c
         <dt>Do</dt>
         <dd>
           {known ?? <input type="email" aria-label="Adres odbiorcy" placeholder="adres e-mail odbiorcy" value={typed} onChange={(e) => setTyped(e.target.value)} />}
-          {!known && seen.addressee !== "external" && <div className="muted">Adres spółdzielni zapiszesz na stałe w Regulaminach, w danych do nagłówka pism.</div>}
+          {!known && seen.addressee !== "external" && <div className="muted">Adres spółdzielni zapiszesz na stałe w Ustawieniach.</div>}
         </dd>
         {cc.length > 0 && (
           <>

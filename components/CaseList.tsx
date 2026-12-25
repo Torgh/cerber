@@ -5,8 +5,7 @@ import { needsAction } from "@/lib/nextStep";
 import { caseMatches } from "@/lib/search";
 import type { CaseStatus } from "@/lib/status";
 import { CATEGORY_LABEL, STAGE_LABEL, type Case } from "@/lib/types";
-import { countdownOf } from "./countdown";
-import { Flask } from "./icons";
+import { countdownOf, isWord } from "./countdown";
 
 interface Row {
   c: Case;
@@ -42,7 +41,7 @@ function Item({ r, today, current, onSelect }: { r: Row; today: string; current:
           )}
         </span>
         <span className="count">
-          <span className={`num tone-${cd.tone}`} style={{ display: "block", fontSize: cd.num.length > 3 ? 15 : undefined, paddingTop: cd.num.length > 3 ? 6 : 0 }}>
+          <span className={`num tone-${cd.tone}${isWord(cd) ? " word" : ""}`}>
             {cd.num}
           </span>
           <span className="what" style={{ display: "block" }}>
@@ -57,25 +56,18 @@ function Item({ r, today, current, onSelect }: { r: Row; today: string; current:
 export default function CaseList({
   rows,
   today,
-  dataDir,
   selected,
   waiting,
   onSelect,
   onNew,
-  onData,
-  demo,
 }: {
   rows: Row[];
   today: string;
-  dataDir: string;
   selected: number | null;
   /** Things in the inbox. */
   waiting: number;
   onSelect: (id: number | null) => void;
   onNew: () => void;
-  /** Opens the backup and the trash. */
-  onData: () => void;
-  demo: { show: boolean; has: boolean; busy: boolean; run: (load: boolean) => void };
 }) {
   const [q, setQ] = useState("");
   const [showClosed, setShowClosed] = useState(false);
@@ -93,7 +85,7 @@ export default function CaseList({
         <div className="top">
           <div>
             <h1>Sprawy</h1>
-            <div className="muted" style={{ fontSize: 12 }}>
+            <div className="muted" style={{ fontSize: 13 }}>
               {open.length} {plural(open.length, "otwarta", "otwarte", "otwartych")}
               {late ? ` · ${late} po terminie` : ""}
             </div>
@@ -139,19 +131,6 @@ export default function CaseList({
           </li>
         )}
       </ul>
-      <div className="sidebar-foot">
-        <span className="data-dir" title={dataDir}>
-          Dane lokalne · {dataDir}
-        </span>
-        <button className="btn small ghost" onClick={onData}>
-          Kopia i kosz
-        </button>
-        {demo.show && (
-          <button className="btn small ghost" disabled={demo.busy} onClick={() => demo.run(!demo.has)} title={demo.has ? "Usuwa tylko dane demo" : "Przykładowe sprawy, regulamin i skan do analizy"}>
-            <Flask size={16} /> {demo.busy ? "…" : demo.has ? "Usuń demo" : "Wczytaj demo"}
-          </button>
-        )}
-      </div>
     </aside>
   );
 }

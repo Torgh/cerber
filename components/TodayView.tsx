@@ -7,7 +7,6 @@ import type { Case } from "@/lib/types";
 import type { AppState } from "./App";
 import { CaseLink } from "./CaseLink";
 import { InboxPanel } from "./InboxPanel";
-import { ReminderForm } from "./ReminderForm";
 import { SetupCard } from "./SetupCard";
 import { StepCard, useCopy } from "./StepCard";
 
@@ -28,6 +27,7 @@ export default function TodayView({
   onStart,
   onList,
   demo,
+  dropDemo,
 }: {
   app: AppState;
   rows: { c: Case; s: CaseStatus }[];
@@ -37,6 +37,8 @@ export default function TodayView({
   onList: () => void;
   /** Loads the example data; missing when it is already there. */
   demo?: () => void;
+  /** Removes it; missing when there is none. */
+  dropDemo?: () => void;
 }) {
   const inbox = app.db.inbox.length;
   const { copied, copy } = useCopy();
@@ -86,6 +88,14 @@ export default function TodayView({
           </div>
         )}
       </header>
+      {dropDemo && (
+        <div className="notice">
+          <span>Oglądasz przykładowe sprawy.</span>
+          <button className="btn small" onClick={dropDemo}>
+            Usuń demo
+          </button>
+        </div>
+      )}
       {todo.length > 0 && (
         <div className="today-steps">
           {todo.map(({ c, step }) => (
@@ -127,7 +137,6 @@ export default function TodayView({
             Brak otwartych terminów.
           </p>
         )}
-        <ReminderForm />
       </section>
     </div>
   );

@@ -18,6 +18,19 @@ export interface Missing {
   count: number;
 }
 
+/** The gaps by name: "temat", "adresat pisma „Zgłoszenie”". */
+export function missingNames(m: Missing): string[] {
+  const n = m.reply?.points.length ?? 0;
+  return [
+    ...(m.topic ? ["temat"] : []),
+    ...(m.urgent ? ["czy sprawa jest pilna"] : []),
+    ...(m.letters.length === 1 ? [`adresat pisma „${m.letters[0].event.title}”`] : m.letters.length ? [`adresaci pism: ${m.letters.length}`] : []),
+    ...(m.reply?.signer ? ["kto podpisał odpowiedź"] : []),
+    ...(m.reply?.decision ? ["co rozstrzyga odpowiedź"] : []),
+    ...(n ? [`powód przy niezałatwionych punktach: ${n}`] : []),
+  ];
+}
+
 function guessAddressee(e: CaseEvent): Addressee | undefined {
   const t = fold(`${e.title} ${e.description ?? ""}`);
   if (/rad\w* nadzorcz/.test(t)) return "council";

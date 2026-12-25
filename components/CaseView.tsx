@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useEffect, useState } from "react";
 import { daysBetween, formatDate, plDays } from "@/lib/dates";
-import { missingData } from "@/lib/complete";
+import { missingData, missingNames } from "@/lib/complete";
 import { signerHint } from "@/lib/papers";
 import { ladder } from "@/lib/escalation";
 import { excuseByKey } from "@/lib/excuses";
@@ -33,13 +33,14 @@ import type { AppState } from "./App";
 import { AssessForm } from "./AssessForm";
 import { CaseLink } from "./CaseLink";
 import { CompleteForm } from "./CompleteForm";
-import { countdownOf, deadlineStart } from "./countdown";
+import { countdownOf, deadlineStart, isWord } from "./countdown";
 import { CaseForm, DeadlineForm, EventForm, LinkForm, useSubmit } from "./forms";
 import { DraftView, draftState } from "./DraftView";
 import { Compose } from "./letters";
 import * as I from "./icons";
 import { Menu } from "./Menu";
 import { RecordForm, RecordsPanel, type RecordDialog } from "./records";
+import { Fold } from "./Fold";
 import { StepCard, useCopy } from "./StepCard";
 
 type Dialog =
@@ -258,19 +259,18 @@ export default function CaseView({ app, c, start, onStarted, draftId, onDraft: s
   const allOpen = c.events.every(isOpen);
   const analyzeCommand = `Przeanalizuj odpowiedź spółdzielni w sprawie #${c.id} (Cerber).`;
 
-  const removeEvent = async (e: CaseEvent, alsoIn: Case[]) => {
-    if (!confirm(alsoIn.length ? `Usunąć „${e.title}” z tej sprawy? W #${alsoIn.map((o) => o.id).join(", #")} pismo i pliki zostaną.` : `Usunąć zdarzenie „${e.title}” razem z plikami i terminem, który z niego wynika?`)) return;
+  // No questions here: what is deleted waits in the trash, and "Cofnij" shows up at once.
+  const removeEvent = async (e: CaseEvent) => {
     await act("deleteEvent", { eventId: e.id });
   };
-  const removeFile = async (e: CaseEvent, f: FileRef, alsoIn: Case[]) => {
-    if (alsoIn.length && !confirm(`Usunąć plik „${f.name}”? To samo pismo jest w #${alsoIn.map((o) => o.id).join(", #")}, więc zniknie i tam.`)) return;
+  const removeFile = async (e: CaseEvent, f: FileRef) => {
     await act("removeFile", { eventId: e.id, fileId: f.id });
   };
 
   const bare = new Set(unproven(c).map((e) => e.id));
   const hint = signerHint(db, c);
   const attorneyUrl = `/api/papers?case=${c.id}${hint?.member ? `&member=${hint.member.id}` : ""}${hint ? `&proxy=${hint.sender.id}` : ""}`;
-  const missing = c.stage === "closed" ? 0 : missingData(c).count;
+  const missing = c.stage === "closed" ? [] : missingNames(missingData(c));
 
   // Timeline, newest first: events, open deadlines on their day, today.
   type Item = { date: string; order: number; key: string; node: React.ReactNode };
@@ -359,7 +359,7 @@ export default function CaseView({ app, c, start, onStarted, draftId, onDraft: s
                       <I.Clip size={14} /> {f.name}
                       {f.pages ? ` · ${f.pages} str.` : ""}
                     </a>
-                    <button className="file-x" aria-label={`Usuń ${f.name}`} title="Usuń plik" onClick={() => void removeFile(e, f, alsoIn)}>
+                    <button className="file-x" aria-label={`Usuń ${f.name}`} title="Usuń plik" onClick={() => void removeFile(e, f)}>
                       ✕
                     </button>
                   </span>
@@ -418,7 +418,7 @@ export default function CaseView({ app, c, start, onStarted, draftId, onDraft: s
               ...((OUTGOING_KINDS.includes(e.kind) || e.kind === "response") && db.cases.length > 1
                 ? [{ label: "Także w innej sprawie", run: () => setDialog({ kind: "link", event: e }) }]
                 : []),
-              { label: "Usuń", danger: true, run: () => void removeEvent(e, alsoIn) },
+              { label: "Usuń", danger: true, run: () => void removeEvent(e) },
             ]}
           />
         </li>
@@ -426,6 +426,7 @@ export default function CaseView({ app, c, start, onStarted, draftId, onDraft: s
     };
   });
   for (const s of st.open) {
+    if (s === st.next) continue; // the bar above shows this one
     const d = s.deadline;
     items.push({
       date: d.due,
@@ -563,7 +564,7 @@ export default function CaseView({ app, c, start, onStarted, draftId, onDraft: s
         </div>
         {c.stage !== "draft" && (
           <div className={`big-count${cd.tone === "late" ? " late" : cd.tone === "soon" ? " soon" : ""}`}>
-            <div className={`num tone-${cd.tone}`} style={cd.num.length > 3 ? { fontSize: 32 } : undefined}>
+            <div className={`num tone-${cd.tone}${isWord(cd) ? " word" : ""}`} >
               {cd.num}
             </div>
             <div className="what">{cd.what}</div>
@@ -624,7 +625,7 @@ export default function CaseView({ app, c, start, onStarted, draftId, onDraft: s
               </h2>
               <p className="muted" style={{ margin: "6px 0 10px", fontSize: 13 }}>
                 Takie pismo składa członek spółdzielni ({hint.why}), a ostatnie wysłano od: {hint.sender.name}.{" "}
-                {hint.member ? `Następne niech podpisze ${hint.member.name}. Gdy podpisuje kto inny, dołącz pełnomocnictwo; spółdzielnia może mimo to żądać podpisu członka.` : "Dodaj członka w zakładce Zestawienie, w części Osoby."}
+                {hint.member ? `Następne niech podpisze ${hint.member.name}. Gdy podpisuje kto inny, dołącz pełnomocnictwo; spółdzielnia może mimo to żądać podpisu członka.` : "Dodaj członka w Ustawieniach, w części Osoby."}
               </p>
               <div className="toolbar">
                 <a className="btn small" href={attorneyUrl} target="_blank" rel="noreferrer">
@@ -637,29 +638,22 @@ export default function CaseView({ app, c, start, onStarted, draftId, onDraft: s
             </div>
           )}
 
-          {missing > 0 && (
+          {missing.length > 0 && (
             <div className="panel">
               <h2 className="label" style={{ margin: 0 }}>
                 Brakuje danych
               </h2>
               <p className="muted" style={{ margin: "6px 0 10px", fontSize: 13 }}>
-                Temat, adresaci lub rozstrzygnięcie nie są zapisane, więc Cerber gorzej dobiera pisma i przepisy. Ma gotowe propozycje.
+                Nie zapisano: {missing.join(", ")}. Od tego zależą pisma i przepisy. Cerber ma propozycje do zatwierdzenia.
               </p>
               <button className="btn small" onClick={() => setDialog({ kind: "complete" })}>
-                Uzupełnij ({missing})
+                Uzupełnij
               </button>
             </div>
           )}
 
-          <div className="panel">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <h2 className="label" style={{ margin: 0 }}>
-                Terminy
-              </h2>
-              <button className="btn link" style={{ fontSize: 13 }} onClick={() => setDialog({ kind: "deadline" })}>
-                + Dodaj
-              </button>
-            </div>
+          {/* The only deadline is already in the bar above. */}
+          <Fold title="Terminy" note={deadlines.length ? String(deadlines.length) : "brak"} open={deadlines.some((s) => s.deadline.id !== st.next?.deadline.id)}>
             {deadlines.length ? (
               <div style={{ marginTop: 6 }}>
                 {deadlines.map((s) => (
@@ -689,36 +683,10 @@ export default function CaseView({ app, c, start, onStarted, draftId, onDraft: s
                 Brak terminów.
               </p>
             )}
-          </div>
-
-          {c.events.length > 0 && c.stage !== "closed" && (
-            <div className="panel">
-              <h2 className="label" style={{ margin: 0 }}>
-                Droga sprawy
-              </h2>
-              <ol className="ladder">
-                {route.steps.map((s) => (
-                  <li key={s.rung} className={s.state} aria-current={s.state === "now" ? "step" : undefined}>
-                    <strong>{s.label}</strong>
-                    {s.text && <span className="muted"> {s.text}</span>}
-                    {s.variant && (
-                      <button className="btn link" onClick={() => setDialog({ kind: "compose", variant: s.variant })}>
-                        Przygotuj pismo
-                      </button>
-                    )}
-                  </li>
-                ))}
-                {route.outside && (
-                  <li className="later">
-                    <strong>{route.outside.name}</strong> <span className="muted">{route.outside.when}</span>
-                    <button className="btn link" onClick={() => setDialog({ kind: "compose", variant: "outside" })}>
-                      Przygotuj pismo
-                    </button>
-                  </li>
-                )}
-              </ol>
-            </div>
-          )}
+            <button className="btn link" onClick={() => setDialog({ kind: "deadline" })}>
+              + Dodaj termin
+            </button>
+          </Fold>
 
           {c.stage !== "closed" && !c.drafts.length && (
             <button className="btn" onClick={() => setDialog({ kind: "compose" })}>
@@ -749,13 +717,36 @@ export default function CaseView({ app, c, start, onStarted, draftId, onDraft: s
             </div>
           )}
 
+          {c.events.length > 0 && c.stage !== "closed" && (
+            <Fold title="Droga sprawy" note={route.steps.find((s) => s.state === "now")?.label}>
+              <ol className="ladder">
+                {route.steps.map((s) => (
+                  <li key={s.rung} className={s.state} aria-current={s.state === "now" ? "step" : undefined}>
+                    <strong>{s.label}</strong>
+                    {s.text && <span className="muted"> {s.text}</span>}
+                    {s.variant && (
+                      <button className="btn link" onClick={() => setDialog({ kind: "compose", variant: s.variant })}>
+                        Przygotuj pismo
+                      </button>
+                    )}
+                  </li>
+                ))}
+                {route.outside && (
+                  <li className="later">
+                    <strong>{route.outside.name}</strong> <span className="muted">{route.outside.when}</span>
+                    <button className="btn link" onClick={() => setDialog({ kind: "compose", variant: "outside" })}>
+                      Przygotuj pismo
+                    </button>
+                  </li>
+                )}
+              </ol>
+            </Fold>
+          )}
+
           <RecordsPanel c={c} act={act} onAdd={(record) => setDialog({ kind: "record", record })} onClaim={() => setDialog({ kind: "compose", variant: "claim" })} />
 
           {(c.related?.length ?? 0) > 0 && (
-            <div className="panel">
-              <h2 className="label" style={{ margin: 0 }}>
-                Powiązane sprawy
-              </h2>
+            <Fold title="Powiązane sprawy" note={String(c.related!.length)}>
               <ul className="plain" style={{ margin: "6px 0 0", padding: 0, listStyle: "none", fontSize: 14 }}>
                 {c.related!.map((id) => {
                   const o = db.cases.find((x) => x.id === id);
@@ -768,7 +759,7 @@ export default function CaseView({ app, c, start, onStarted, draftId, onDraft: s
                       </span>
                       <button
                         className="btn link"
-                        style={{ fontSize: 12 }}
+                        style={{ fontSize: 13 }}
                         title="Rozłącz"
                         onClick={async () => {
                           await action("linkCases", { caseId: c.id, otherCaseId: id, unlink: true });
@@ -781,13 +772,10 @@ export default function CaseView({ app, c, start, onStarted, draftId, onDraft: s
                   );
                 })}
               </ul>
-            </div>
+            </Fold>
           )}
 
-          <div className="panel">
-            <h2 className="label" style={{ margin: 0 }}>
-              Sprawa
-            </h2>
+          <Fold title="Sprawa" note="edycja, wydruk, usunięcie">
             <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>
               Założona {formatDate(c.createdAt.slice(0, 10))}
               {rule ? ` · reguła: ${plDays(rule.days)} (${rule.source})` : ""}
@@ -798,7 +786,7 @@ export default function CaseView({ app, c, start, onStarted, draftId, onDraft: s
                 Edytuj / zamknij
               </button>
               <a className="btn small" href={`/api/export/${c.id}`} target="_blank" rel="noreferrer" title="Chronologia do skargi: pisma, terminy, obietnice, braki – do druku lub PDF">
-                Zestawienie
+                Wydruk sprawy
               </a>
               {db.cases.length > 1 && (
                 <button className="btn small" onClick={() => setDialog({ kind: "link" })}>
@@ -807,19 +795,19 @@ export default function CaseView({ app, c, start, onStarted, draftId, onDraft: s
               )}
               <button
                 className="btn small danger"
-                onClick={async () => {
-                  if (!confirm(`Usunąć całą sprawę #${c.id} razem ze skanami? Przez 30 dni będzie w koszu.`)) return;
-                  await run(async () => {
+                title="Przez 30 dni będzie w koszu"
+                onClick={() =>
+                  void run(async () => {
                     await action("deleteCase", { caseId: c.id });
                     onBack();
                     await reload();
-                  });
-                }}
+                  })
+                }
               >
-                Usuń
+                Usuń sprawę
               </button>
             </div>
-          </div>
+          </Fold>
         </aside>
       </div>
 

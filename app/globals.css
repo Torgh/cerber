@@ -113,7 +113,7 @@ a {
   min-height: 52px;
   padding: 6px 2px;
   gap: 2px;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.2;
   border: 0;
   border-radius: 10px;
@@ -145,7 +145,7 @@ a {
   border-radius: 8px;
   background: var(--late-2); /* white on --late is too faint in the dark theme */
   color: #fff;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   line-height: 16px;
 }
@@ -184,12 +184,16 @@ a {
   .rail .logo {
     margin: 0 4px 0 0;
   }
+  .rail .spacer {
+    display: none;
+  }
   .rail-btn {
-    width: 68px;
+    flex: 1 1 0;
+    min-width: 0;
     min-height: 48px;
   }
   .rail-btn .badge {
-    right: 12px;
+    right: 14px;
   }
   .main {
     grid-template-columns: minmax(0, 1fr);
@@ -317,7 +321,7 @@ textarea {
 label.field {
   display: grid;
   gap: 4px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -346,7 +350,7 @@ label.field :is(input, select, textarea) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: 13px;
   padding: 1px 8px;
   border-radius: 6px;
   background: var(--surface-2);
@@ -393,7 +397,7 @@ label.field :is(input, select, textarea) {
 }
 
 .label {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -470,7 +474,7 @@ label.field :is(input, select, textarea) {
 }
 
 .case-item .meta {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   margin-top: 3px;
 }
@@ -509,8 +513,23 @@ label.field :is(input, select, textarea) {
   line-height: 1;
 }
 
+.num.word {
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.big-count .num.word {
+  font-family: var(--sans);
+  font-size: 22px;
+}
+
+.count > span {
+  display: block;
+}
+
 .count .what {
-  font-size: 11px;
+  font-size: 13px;
   margin-top: 4px;
   color: var(--muted);
 }
@@ -544,18 +563,6 @@ label.field :is(input, select, textarea) {
 }
 .fill-muted {
   background: var(--line-strong);
-}
-
-.sidebar-foot {
-  padding: 10px 20px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--muted);
 }
 
 /* ---------- case detail ---------- */
@@ -594,7 +601,7 @@ label.field :is(input, select, textarea) {
 }
 
 .case-head .kicker {
-  font-size: 12px;
+  font-size: 13px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--muted);
@@ -635,7 +642,7 @@ label.field :is(input, select, textarea) {
 }
 
 .big-count .sub {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   margin-top: 2px;
 }
@@ -666,7 +673,7 @@ label.field :is(input, select, textarea) {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -700,7 +707,7 @@ label.field :is(input, select, textarea) {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  font-size: 12px;
+  font-size: 13px;
   margin-top: 8px;
 }
 
@@ -810,7 +817,7 @@ label.field :is(input, select, textarea) {
 
 .dl-row .src {
   grid-column: 1 / -1;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -849,7 +856,7 @@ label.field :is(input, select, textarea) {
 
 .ev .date small {
   display: block;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .ev .head {
@@ -912,7 +919,7 @@ label.field :is(input, select, textarea) {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 /* the "⋯" menu of an event */
@@ -1043,7 +1050,7 @@ label.field :is(input, select, textarea) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -1054,7 +1061,7 @@ label.field :is(input, select, textarea) {
 }
 
 .ev .sub {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   margin-top: 6px;
 }
@@ -1123,7 +1130,7 @@ label.field :is(input, select, textarea) {
   gap: 6px;
   margin: 0 0 4px;
   color: var(--ai);
-  font-size: 12px;
+  font-size: 13px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
@@ -1199,7 +1206,7 @@ label.field :is(input, select, textarea) {
 }
 
 .field-like > span {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--muted);
 }
@@ -1526,6 +1533,10 @@ ul.more-body {
   overflow: hidden;
 }
 
+.modal.small {
+  width: min(440px, 100%);
+}
+
 .modal.split > h2 {
   grid-column: 1 / -1;
 }
@@ -1567,7 +1578,7 @@ fieldset {
 }
 
 legend {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--muted);
   padding: 0 4px;
@@ -1646,7 +1657,7 @@ table.rules-table th {
 }
 
 table.rules-table th {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -1690,7 +1701,7 @@ table.stats td {
 }
 
 table.stats th {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   font-weight: 600;
 }
@@ -1722,9 +1733,6 @@ a.chip {
 .reminder {
   display: grid;
   gap: 2px;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
 }
 
 .steps {
@@ -1764,13 +1772,38 @@ a.chip {
   box-shadow: 0 8px 30px rgb(0 0 0 / 25%);
 }
 
-.data-part {
+.settings {
   display: grid;
-  gap: 8px;
+  gap: 10px;
 }
 
-.data-part :is(h3, p) {
+.settings :is(h2, p) {
   margin: 0;
+}
+
+.settings > h2,
+.settings .setup-head h2 {
+  font-size: 16px;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.25;
+}
+
+.data-path {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--info-soft);
 }
 
 .trash {
@@ -1789,13 +1822,49 @@ a.chip {
 }
 
 .records {
-  display: grid;
-  gap: 6px;
   font-size: 13px;
 }
 
-.records :is(h2, p) {
+.records :is(h3, p) {
   margin: 0;
+}
+
+.records h3 {
+  font-size: 14px;
+}
+
+.records .records-head {
+  margin-top: 8px;
+}
+
+.fold > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  cursor: pointer;
+}
+
+.fold > summary h2 {
+  margin: 0;
+}
+
+.fold > summary .muted {
+  font-size: 13px;
+}
+
+.fold > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.fold[open] > summary::after {
+  transform: rotate(-135deg);
 }
 
 .records-head {
@@ -1852,13 +1921,6 @@ a.chip {
 
 .setup li:first-child {
   border-top: 0;
-}
-
-.data-dir {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* sending a letter */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkCitations } from "./citations";
-import { missingData } from "./complete";
+import { missingData, missingNames } from "./complete";
 import { ladder } from "./escalation";
 import { excuseCaution, excusesIn, EXCUSES, excuseSupport } from "./excuses";
 import { bestSender, memberNeeded, nextRung } from "./filing";
@@ -256,6 +256,8 @@ describe("older cases", () => {
     const { event } = ops.addEvent(db, c.id, { date: "2026-09-10", kind: "response", title: "Odmowa" });
     ops.saveAnalysis(db, c.id, event.id, { summary: "Zarząd odmawia. Pismo podpisał Zarząd.", points: [{ point: "Naprawa", answered: "no", note: "odmowa bez podstawy" }, { point: "Protokół", answered: "no" }, { point: "Data", answered: "partly", note: "bez daty" }] });
     const m = missingData(c);
+    expect(missingNames(m)).toContain("temat");
+    expect(missingNames({ letters: [], count: 0 })).toEqual([]);
     expect(m).toMatchObject({ topic: "equipment", letters: [{ guess: "board" }], reply: { signer: { guess: "board" }, decision: { guess: "refused" }, points: [{ guess: "refused" }, { guess: "skipped" }, { guess: "undone" }] }, count: 7 });
     expect(caseText(c, TODAY, db)).toContain("⚑ Brakuje danych");
     expect(c.topic).toBeUndefined();

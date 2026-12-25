@@ -64,7 +64,7 @@ export function StartWizard({ app, onClose, onNewCase }: { app: AppState; onClos
       </ol>
       {step === 0 && (
         <>
-          <p className="muted">Te dane trafią do nagłówka każdego pisma. Wystarczy nazwa, resztę możesz dopisać później w Regulaminach.</p>
+          <p className="muted">Te dane trafią do nagłówka każdego pisma. Wystarczy nazwa, resztę możesz dopisać później w Ustawieniach.</p>
           <div className="row">
             {FIELDS.map(([k, label, hint]) => (
               <label key={k} className="field" style={{ flex: "1 1 260px" }}>
