@@ -178,6 +178,16 @@ export default function StatsView({ app }: { app: AppState }) {
             {p.note && <div className="muted">{p.note}</div>}
           </button>
         ))}
+        {db.people
+          .filter((p) => p.role === "proxy")
+          .map((p) => (
+            <p key={p.id} className="muted">
+              <a href={`/api/papers?proxy=${p.id}${p.proxyFor ? `&member=${p.proxyFor}` : ""}`} target="_blank" rel="noreferrer">
+                Wzór pełnomocnictwa: {p.name}
+              </a>{" "}
+              (do druku i własnoręcznego podpisu)
+            </p>
+          ))}
       </div>
       {person && (
         <PersonForm

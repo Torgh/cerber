@@ -290,6 +290,8 @@ export interface Draft {
   meets?: string;
   /** Other cases this letter is about: once sent, it goes on their timelines too. */
   also?: number[];
+  /** A letter neighbours support too: who ("name, address"), as known so far. They sign a printed sheet. */
+  group?: string[];
   /** Prepared by Cerber when this deadline of the cooperative passed. */
   auto?: string;
   /** Sent on this date: the letter is the event sentEventId on the timeline. */

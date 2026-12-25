@@ -103,6 +103,17 @@ export function withCc(body: string, cc: Addressee[] | undefined): string {
   return cc?.length ? `${bare.trimEnd()}\n\n${CC_START}${cc.map((x) => ADDRESSEE_LABEL[x]).join(", ")}` : bare;
 }
 
+const GROUP_LINE = "Pismo popierają także osoby z załączonej listy podpisów.";
+
+/** The letter with the sentence about the neighbours' signatures (above the copies), or without it. */
+export function withGroup(body: string, group: boolean, cc?: Addressee[]): string {
+  const lines = withCc(body, undefined).split("\n");
+  const kept = lines.filter((l) => l !== GROUP_LINE);
+  if (!group && kept.length === lines.length) return body;
+  const bare = kept.join("\n").trimEnd();
+  return withCc(group ? `${bare}\n\n${GROUP_LINE}` : bare, cc);
+}
+
 /** Copies go to organs of the cooperative other than the addressee. */
 export const ccFor = (cc: Addressee[] | undefined, to: Addressee | undefined): Addressee[] => [...new Set(cc ?? [])].filter((x) => x !== to && x !== "external");
 

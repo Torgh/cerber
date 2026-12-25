@@ -5,7 +5,7 @@ import { formatDate, plural, today as todayIso } from "@/lib/dates";
 import { excuseByKey, excuseCaution, excusesIn } from "@/lib/excuses";
 import { bestSender, filingRule, lastReply, memberNeeded } from "@/lib/filing";
 import { LAWS } from "@/lib/laws";
-import { askClaude, caseSupport, ccFor, DAYS_VARIANTS, firstLetter, jointCases, JOINT_VARIANTS, letterBody, replyLetter, suggestedVariants, VARIANT_LABEL, withCc, type LetterVariant } from "@/lib/letters";
+import { askClaude, caseSupport, ccFor, DAYS_VARIANTS, firstLetter, jointCases, JOINT_VARIANTS, letterBody, replyLetter, suggestedVariants, VARIANT_LABEL, withCc, withGroup, type LetterVariant } from "@/lib/letters";
 import { ccEmails, draftVersion, emailOf, packagePlan, validEmail } from "@/lib/package";
 import { emptyFields, presend } from "@/lib/presend";
 import { pointLabel } from "@/lib/status";
@@ -87,6 +87,28 @@ function CcSelect({ value, to, disabled, onChange }: { value: Addressee[]; to: A
   );
 }
 
+/** Neighbours who support the letter. null: an ordinary letter. */
+function GroupField({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
+  return (
+    <fieldset>
+      <legend>Sąsiedzi</legend>
+      <label className="radio">
+        <input type="checkbox" checked={value !== null} onChange={(e) => onChange(e.target.checked ? "" : null)} />
+        Pismo zbiorowe, z listą podpisów
+      </label>
+      {value !== null && (
+        <label className="field">
+          <span>Kto podpisze (niewymagane; każda osoba w osobnej linii: imię i nazwisko, adres)</span>
+          <textarea rows={4} value={value} onChange={(e) => onChange(e.target.value)} />
+          <span className="muted">Zapisany projekt będzie miał przycisk „Lista podpisów” z arkuszem do druku. Na liście są też puste wiersze.</span>
+        </label>
+      )}
+    </fieldset>
+  );
+}
+
+const groupOf = (value: string | null) => (value === null ? null : lines(value));
+
 /** Every rule the letter cites, with the stored text to compare. */
 export function Citations({ body, rules }: { body: string; rules: RulesDoc[] }) {
   const cites = useMemo(() => checkCitations(body, rules), [body, rules]);
@@ -157,6 +179,7 @@ export function NewCase({ db, incoming, reload, onClose, onSaved }: { db: Db; in
   const [addressee, setAddressee] = useState<Addressee | "">("");
   const [authority, setAuthority] = useState("");
   const [cc, setCc] = useState<Addressee[]>([]);
+  const [group, setGroup] = useState<string | null>(null);
   const member = db.people.find((p) => p.role === "member");
   const [senderId, setSenderId] = useState(member?.id ?? db.people[0]?.id ?? "");
   const [demands, setDemands] = useState("");
@@ -197,7 +220,7 @@ export function NewCase({ db, incoming, reload, onClose, onSaved }: { db: Db; in
       support: options.filter(isPicked),
       attachments: [...(incoming?.files ?? []), ...files].map((f) => f.name),
     });
-    setLetter({ title: l.title, body: l.body });
+    setLetter({ title: l.title, body: withGroup(l.body, group !== null, l.cc) });
     setStep(3);
   };
   const saveCase = () =>
@@ -208,7 +231,7 @@ export function NewCase({ db, incoming, reload, onClose, onSaved }: { db: Db; in
     run(async () => {
       const r = await upload<{ case: Case }>(
         "startCase",
-        { ...base, inboxId: incoming?.id, draft: { ...letter, kind: "submitted", addressee: to, cc: to === "external" ? undefined : cc, authority: to === "external" ? authority : undefined, senderId: senderId || undefined } },
+        { ...base, inboxId: incoming?.id, draft: { ...letter, kind: "submitted", group: groupOf(group) ?? undefined, addressee: to, cc: to === "external" ? undefined : cc, authority: to === "external" ? authority : undefined, senderId: senderId || undefined } },
         files,
       );
       onSaved(r.case.id);
@@ -319,6 +342,7 @@ export function NewCase({ db, incoming, reload, onClose, onSaved }: { db: Db; in
             </label>
           )}
           {to !== "external" && <CcSelect value={cc} to={to} onChange={setCc} />}
+          <GroupField value={group} onChange={setGroup} />
           <label className="field">
             <span>Czego żądam (każde żądanie w osobnej linii)</span>
             <textarea rows={6} value={demands} onChange={(e) => setDemands(e.target.value)} />
@@ -614,10 +638,11 @@ function DraftEditor({ db, c, d, today, onClose, onSaved }: { db: Db; c: Case; d
   const [authority, setAuthority] = useState(d.authority ?? "");
   const [senderId, setSenderId] = useState(d.senderId ?? "");
   const [cc, setCc] = useState<Addressee[]>(d.cc ?? []);
+  const [group, setGroup] = useState<string | null>(d.group ? d.group.join("\n") : null);
   const [days, setDays] = useState(d.replyDays ? String(d.replyDays) : "");
   const { busy, error, run } = useSubmit();
-  const patch = { title, body, kind, addressee, cc: addressee === "external" ? [] : ccFor(cc, addressee), authority: addressee === "external" ? authority : "", senderId, replyDays: Number(days) > 0 ? Number(days) : 0 };
-  const checks = presend(db, c, { ...d, ...patch, replyDays: patch.replyDays || undefined, editedAt: today }, today).filter((x) => x.level !== "ok");
+  const patch = { title, body, kind, addressee, group: groupOf(group), cc: addressee === "external" ? [] : ccFor(cc, addressee), authority: addressee === "external" ? authority : "", senderId, replyDays: Number(days) > 0 ? Number(days) : 0 };
+  const checks = presend(db, c, { ...d, ...patch, group: patch.group ?? undefined, replyDays: patch.replyDays || undefined, editedAt: today }, today).filter((x) => x.level !== "ok");
   return (
     <Modal title="Edytuj pismo" onClose={onClose}>
       <label className="field">
@@ -654,6 +679,13 @@ function DraftEditor({ db, c, d, today, onClose, onSaved }: { db: Db; c: Case; d
           }}
         />
       )}
+      <GroupField
+        value={group}
+        onChange={(x) => {
+          setGroup(x);
+          setBody((b) => withGroup(b, x !== null, addressee === "external" ? [] : ccFor(cc, addressee)));
+        }}
+      />
       <label className="field">
         <span>Termin podany w piśmie, w dniach (po wysłaniu Cerber będzie go pilnował)</span>
         <input type="number" min={1} style={{ width: 90 }} value={days} onChange={(e) => setDays(e.target.value)} />
@@ -842,6 +874,11 @@ export function DraftItem({
           <a className="btn small" href={url} target="_blank" rel="noreferrer" title="Samo pismo, strona do druku">
             Drukuj
           </a>
+          {d.group && (
+            <a className="btn small" href={`${url}?format=signatures`} target="_blank" rel="noreferrer" title="Arkusz do druku, na podpisy sąsiadów">
+              Lista podpisów
+            </a>
+          )}
           {blank ? (
             <>
               <button className="btn small" disabled title="Najpierw uzupełnij puste miejsca">
