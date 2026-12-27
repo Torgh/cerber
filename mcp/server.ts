@@ -6,8 +6,8 @@
  *
  *   claude mcp add --scope user cerber -- <path-to-bun> <path-to-cerber>/mcp/server.ts
  */
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { McpServer } from "@modelcontextprotocol/server";
+import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
@@ -103,7 +103,7 @@ function tool<S extends z.ZodRawShape>(
   run: (args: z.infer<z.ZodObject<S>>) => Promise<{ content: Content[] }>,
 ) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (server.registerTool as any)(name, { description, inputSchema: shape, annotations: annotations(name) }, async (args: z.infer<z.ZodObject<S>>) => {
+  (server.registerTool as any)(name, { description, inputSchema: z.object(shape), annotations: annotations(name) }, async (args: z.infer<z.ZodObject<S>>) => {
     try {
       return await run(args);
     } catch (err) {
