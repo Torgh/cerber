@@ -5,6 +5,7 @@
  */
 import { nanoid } from "nanoid";
 import { addDays, deadlineFrom, formatDate, formatLong, isValidDate, today } from "./dates";
+import { OpError } from "./errors";
 import { filingRule, replyRule } from "./filing";
 import { inboxEvent, inboxMatches, inboxTitle } from "./inbox";
 import { ccFor, fillBlanks, replyLetter, withCc, withGroup, type LetterVariant } from "./letters";
@@ -15,6 +16,7 @@ import { scopedDb } from "./scope";
 import { caseStatus } from "./status";
 import { TEMPLATE_FIELDS, unknownFields } from "./template";
 import {
+  CATEGORIES,
   COST_LABEL,
   EVENT_KINDS,
   OUTGOING_KINDS,
@@ -54,14 +56,7 @@ import {
   type TrashItem,
 } from "./types";
 
-export class OpError extends Error {
-  constructor(
-    message: string,
-    public status = 400,
-  ) {
-    super(message);
-  }
-}
+export { OpError };
 
 const now = () => new Date().toISOString();
 
@@ -120,7 +115,8 @@ export interface CaseInput {
 }
 
 export function createCase(db: Db, input: CaseInput): Case {
-  if (!input.title.trim()) throw new OpError("Sprawa musi mieć tytuł.");
+  if (!input.title?.trim()) throw new OpError("Sprawa musi mieć tytuł.");
+  if (!CATEGORIES.includes(input.category)) throw new OpError("Wybierz rodzaj sprawy.");
   const t = now();
   const c: Case = {
     id: db.nextCaseId++,

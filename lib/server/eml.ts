@@ -1,4 +1,5 @@
 /** Saved e-mails (.eml: Gmail "Pobierz wiadomość", Thunderbird, new Outlook) in the shape of msg.ts. Plain MIME, no dependencies. */
+import { OpError } from "../errors";
 import { htmlToText, type MsgAttachment, type MsgMail, type MsgRecipient } from "./msg";
 
 interface Part {
@@ -107,7 +108,7 @@ function addresses(v: string | undefined, kind: MsgRecipient["kind"]): MsgRecipi
 export function parseEml(data: Uint8Array): MsgMail {
   const top = splitHead(Buffer.from(data).toString("latin1"));
   const h = top.headers;
-  if (!h.from && !h.subject && !h["content-type"]) throw new Error("To nie jest zapisany e-mail (.eml).");
+  if (!h.from && !h.subject && !h["content-type"]) throw new OpError("To nie jest zapisany e-mail (.eml).");
   const out = { plain: [] as string[], html: [] as string[], attachments: [] as MsgAttachment[] };
   walk(top, out);
   const from = addresses(h.from, "to")[0];

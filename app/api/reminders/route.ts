@@ -1,4 +1,4 @@
-import { checkOrigin, handle } from "@/lib/server/http";
+import { checkOrigin, handle, readJson } from "@/lib/server/http";
 import { reminderState, setReminder } from "@/lib/server/schedule";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +12,7 @@ export async function GET() {
 export async function POST(req: Request) {
   return handle(async () => {
     checkOrigin(req);
-    const { time } = (await req.json()) as { time: unknown };
+    const { time } = await readJson<{ time: unknown }>(req);
     return await setReminder(time === null ? null : String(time));
   });
 }

@@ -3,12 +3,13 @@
  * when it falls on a Saturday or a public holiday it moves to the next working day (Kodeks cywilny
  * art. 111 § 2 and art. 115). Dates are "YYYY-MM-DD" strings, handled in UTC so time zones never shift them.
  */
+import { OpError } from "./errors";
 
 export function parseDate(s: string): Date {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-  if (!m) throw new Error(`Nieprawidłowa data: ${s} (oczekiwano RRRR-MM-DD)`);
+  if (!m) throw new OpError(`Nieprawidłowa data: ${s} (oczekiwano RRRR-MM-DD)`);
   const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-  if (d.getUTCMonth() !== +m[2] - 1) throw new Error(`Nieprawidłowa data: ${s}`);
+  if (d.getUTCMonth() !== +m[2] - 1) throw new OpError(`Nieprawidłowa data: ${s}`);
   return d;
 }
 

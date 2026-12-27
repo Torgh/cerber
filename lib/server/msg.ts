@@ -3,6 +3,7 @@
  * A .msg is an OLE compound file (MS-CFB) holding MAPI properties (MS-OXMSG); this reads the few
  * that matter – sender, recipients, date, subject, body and attachments – without a dependency.
  */
+import { OpError } from "../errors";
 
 const FREE = 0xffffffff;
 const END_OF_CHAIN = 0xfffffffe;
@@ -30,7 +31,7 @@ export class CompoundFile {
 
   constructor(private readonly data: Uint8Array) {
     const sig = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
-    if (data.byteLength < 512 || sig.some((b, i) => data[i] !== b)) throw new Error("To nie jest plik Outlooka (.msg).");
+    if (data.byteLength < 512 || sig.some((b, i) => data[i] !== b)) throw new OpError("To nie jest plik Outlooka (.msg).");
     this.view = new DataView(data.buffer, data.byteOffset, data.byteLength);
     const u16 = (o: number) => this.view.getUint16(o, true);
     const u32 = (o: number) => this.view.getUint32(o, true);
@@ -69,7 +70,7 @@ export class CompoundFile {
       });
     }
     const root = this.entries[0];
-    if (!root || root.type !== 5) throw new Error("Uszkodzony plik .msg (brak katalogu głównego).");
+    if (!root || root.type !== 5) throw new OpError("Uszkodzony plik .msg (brak katalogu głównego).");
     const mf = this.chain(u32(60));
     for (let o = 0; o + 4 <= mf.byteLength; o += 4) this.miniFat.push(new DataView(mf.buffer, mf.byteOffset + o, 4).getUint32(0, true));
     this.miniStream = this.chain(root.start).subarray(0, root.size);
@@ -77,7 +78,7 @@ export class CompoundFile {
 
   private offset(sector: number): number {
     const off = (sector + 1) * this.sectorSize;
-    if (off + this.sectorSize > this.data.byteLength) throw new Error("Uszkodzony plik .msg (sektor poza plikiem).");
+    if (off + this.sectorSize > this.data.byteLength) throw new OpError("Uszkodzony plik .msg (sektor poza plikiem).");
     return off;
   }
 
@@ -85,7 +86,7 @@ export class CompoundFile {
     const parts: Uint8Array[] = [];
     const seen = new Set<number>();
     for (let s = start; s !== END_OF_CHAIN && s !== FREE; s = this.fat[s] ?? END_OF_CHAIN) {
-      if (seen.has(s)) throw new Error("Uszkodzony plik .msg (pętla w łańcuchu sektorów).");
+      if (seen.has(s)) throw new OpError("Uszkodzony plik .msg (pętla w łańcuchu sektorów).");
       seen.add(s);
       const off = this.offset(s);
       parts.push(this.data.subarray(off, off + this.sectorSize));
@@ -98,7 +99,7 @@ export class CompoundFile {
     let pos = 0;
     const seen = new Set<number>();
     for (let s = start; s !== END_OF_CHAIN && s !== FREE && pos < size; s = this.miniFat[s] ?? END_OF_CHAIN) {
-      if (seen.has(s)) throw new Error("Uszkodzony plik .msg (pętla w mini-łańcuchu).");
+      if (seen.has(s)) throw new OpError("Uszkodzony plik .msg (pętla w mini-łańcuchu).");
       seen.add(s);
       const chunk = this.miniStream.subarray(s * this.miniSectorSize, (s + 1) * this.miniSectorSize);
       out.set(chunk.subarray(0, size - pos), pos);

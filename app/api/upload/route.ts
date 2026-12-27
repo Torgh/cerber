@@ -1,9 +1,18 @@
 import * as ops from "@/lib/ops";
 import { mutate } from "@/lib/server/db";
 import { deleteStored, readStored, storeFile } from "@/lib/server/files";
-import { checkOrigin, handle } from "@/lib/server/http";
+import { badArgs, checkOrigin, handle, readForm } from "@/lib/server/http";
 import { pdfText } from "@/lib/server/pdf";
 import type { FileRef } from "@/lib/types";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function parseArgs(raw: string): any {
+  try {
+    return JSON.parse(raw) ?? {};
+  } catch {
+    throw new ops.OpError("Nieprawidłowe żądanie: pole args nie jest poprawnym JSON-em.");
+  }
+}
 
 /**
  * Changes with files, as multipart form data: "op" (addEvent | sendDraft | attachFiles |
@@ -13,9 +22,9 @@ import type { FileRef } from "@/lib/types";
 export async function POST(req: Request) {
   return handle(async () => {
     checkOrigin(req);
-    const form = await req.formData();
+    const form = await readForm(req);
     const op = String(form.get("op"));
-    const args = JSON.parse(String(form.get("args") ?? "{}"));
+    const args = parseArgs(String(form.get("args") ?? "{}"));
     const stored: FileRef[] = [];
     try {
       for (const f of form.getAll("files")) {
@@ -62,7 +71,7 @@ export async function POST(req: Request) {
       throw new ops.OpError(`Nieznana operacja ${op}.`);
     } catch (err) {
       for (const f of stored) await deleteStored(f);
-      throw err;
+      throw badArgs(op, err);
     }
   });
 }

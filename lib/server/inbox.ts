@@ -91,14 +91,15 @@ export function scanInboxDir(now = Date.now()): Promise<{ taken: number; failed:
   return (scanning ??= scan(now).finally(() => (scanning = undefined)));
 }
 
+/** The folder is the user's own, known only when the app runs: the build must not look for it among its files. */
 async function scan(now: number): Promise<{ taken: number; failed: string[] }> {
   const dir = inboxDir();
   if (!dir) return { taken: 0, failed: [] };
-  const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+  const entries = await fs.readdir(/*turbopackIgnore: true*/ dir, { withFileTypes: true }).catch(() => []);
   const groups = new Map<string, { name: string; settled: boolean }[]>();
   for (const e of entries) {
     if (!e.isFile() || e.name.startsWith(".") || mimeOf(e.name) === "application/octet-stream") continue;
-    const stat = await fs.lstat(path.join(dir, e.name)).catch(() => undefined);
+    const stat = await fs.lstat(path.join(/*turbopackIgnore: true*/ dir, e.name)).catch(() => undefined);
     if (!stat?.isFile() || !stat.size || stat.size > MAX_FILE_BYTES) continue;
     // "kaluza.jpg" with "kaluza.txt" is one report; an e-mail is always its own.
     const key = isMail(e.name) ? e.name : path.parse(e.name).name.toLowerCase();
@@ -113,9 +114,10 @@ async function scan(now: number): Promise<{ taken: number; failed: string[] }> {
     try {
       await fs.mkdir(path.join(dir, TAKEN), { recursive: true });
       for (const f of group) {
+        const from = path.join(/*turbopackIgnore: true*/ dir, f.name);
         const to = path.join(dir, TAKEN, await freeName(path.join(dir, TAKEN), f.name));
-        await fs.rename(path.join(dir, f.name), to);
-        moved.push({ from: path.join(dir, f.name), to, name: f.name });
+        await fs.rename(from, to);
+        moved.push({ from, to, name: f.name });
       }
       const files = await Promise.all(moved.map(async (m) => ({ name: m.name, data: new Uint8Array(await fs.readFile(m.to)) })));
       const said = path.parse(group[0].name).name;
