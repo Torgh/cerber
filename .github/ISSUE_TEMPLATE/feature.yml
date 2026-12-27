@@ -1,0 +1,21 @@
+name: Pomysł
+description: Coś, co Cerber mógłby robić
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Co chcesz osiągnąć?
+      description: Sytuacja w kontaktach ze spółdzielnią i to, czego w niej brakuje. Bez danych osobowych.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Jak mogłoby to działać?
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Pomoc
+      options:
+        - label: Chcę to zrobić samodzielnie

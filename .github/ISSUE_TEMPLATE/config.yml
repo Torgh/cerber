@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Luka w zabezpieczeniach
+    url: https://github.com/Torgh/cerber/security/advisories/new
+    about: Zgłoś ją prywatnie, nie w publicznym zgłoszeniu.
+  - name: Podręcznik
+    url: https://github.com/Torgh/cerber/wiki
+    about: Jak używać Cerbera i jak go skonfigurować.

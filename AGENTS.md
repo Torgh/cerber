@@ -15,6 +15,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Every change to the data is a function in `lib/ops.ts`, run inside `mutate()` (`lib/server/db.ts`), so the web app and the MCP server follow the same rules.
 - Deadlines: calendar days, moved past Saturdays, Sundays and holidays (`lib/dates.ts`). Never invent a default deadline – a case without one is flagged for the user.
 - Tests use a temporary `CERBER_DATA_DIR`, never `~/.cerber`.
+- `proxy.ts` and `lib/localRequest.ts`: every page and route answers only requests addressed to localhost, and changes only from Cerber's own pages. New routes are covered, but one that changes data also calls `checkOrigin`.
+- CI: `ci.yml` calls TripDeck's shared `bun-app.yml` and checks the links; `codeql.yml` scans the code. Changes to documents only skip the rest. Pin actions to a commit SHA. Job names are required checks in the `protect-main` ruleset: rename one only together with it.
+- Personal data (letters, scans, addresses) never goes into the repo, also not in screenshots: use the demo data.
 
 <!-- BEGIN:nextjs-agent-upgrade -->
 

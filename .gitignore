@@ -9,6 +9,10 @@ next-env.d.ts
 .cerber/
 data/
 *.pdf
+*.docx
+*.eml
+*.msg
+*.bak
 *.jpg
 *.jpeg
 *.png
@@ -17,6 +21,8 @@ data/
 # secrets
 .env*
 !.env.example
+*.pem
+*.key
 
 # OS / editor
 .DS_Store
