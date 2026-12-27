@@ -79,7 +79,7 @@ function ImportForm({ docs, onClose, onSaved }: { docs: RulesDoc[]; onClose: () 
       <p className="muted" style={{ margin: 0 }}>
         Zeskanowany regulamin (bez warstwy tekstowej)? Powiedz Claude&apos;owi: „wczytaj do Cerbera regulamin z pliku C:\…\regulamin.pdf” – przeczyta skan przez MCP.
       </p>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="actions">
         <CancelButton />
         <button className="btn primary" disabled={busy || !title.trim() || (!file && !text.trim())} onClick={save}>
@@ -107,7 +107,7 @@ function DeadlineRules({ app }: { app: AppState }) {
   };
   return (
     <div className="card">
-      <h3>Terminy odpowiedzi według regulaminu</h3>
+      <h2>Terminy odpowiedzi według regulaminu</h2>
       <p className="muted" style={{ marginTop: 4 }}>
         Ile dni spółdzielnia ma na odpowiedź w danej kategorii spraw. Nowe pisma dostaną ten termin same. Gdzie regulamin nic nie mówi – zostaw puste i ustawiaj termin ręcznie przy piśmie.
       </p>
@@ -118,7 +118,9 @@ function DeadlineRules({ app }: { app: AppState }) {
             <th>Kategoria</th>
             <th>Termin</th>
             <th>Podstawa</th>
-            <th />
+            <th>
+              <span className="sr-only">Zmiana</span>
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -128,10 +130,10 @@ function DeadlineRules({ app }: { app: AppState }) {
               <tr key={c}>
                 <td>{CATEGORY_LABEL[c]}</td>
                 <td>
-                  <input type="number" min={1} style={{ width: 80 }} value={days} onChange={(e) => setDays(e.target.value)} /> dni
+                  <input type="number" aria-label="Liczba dni" min={1} style={{ width: 80 }} value={days} onChange={(e) => setDays(e.target.value)} /> dni
                 </td>
                 <td>
-                  <input type="text" value={source} placeholder="Statut § 12 ust. 3" onChange={(e) => setSource(e.target.value)} />
+                  <input type="text" aria-label="Podstawa" value={source} placeholder="Statut § 12 ust. 3" onChange={(e) => setSource(e.target.value)} />
                 </td>
                 <td style={{ whiteSpace: "nowrap" }}>
                   <button className="btn small primary" disabled={!(Number(days) > 0)} onClick={() => save(c, Number(days))}>
@@ -142,7 +144,7 @@ function DeadlineRules({ app }: { app: AppState }) {
                       Usuń
                     </button>
                   )}{" "}
-                  <button className="btn small" onClick={() => setEditing(null)}>
+                  <button className="btn small" aria-label="Anuluj" onClick={() => setEditing(null)}>
                     ✕
                   </button>
                 </td>
@@ -153,7 +155,7 @@ function DeadlineRules({ app }: { app: AppState }) {
                 <td style={{ whiteSpace: "nowrap" }}>{r ? plDays(r.days) : <span className="muted">ręcznie</span>}</td>
                 <td className="muted">{r?.source}</td>
                 <td>
-                  <button className="btn small" onClick={() => start(c)}>
+                  <button className="btn small" aria-label={`Zmień: ${CATEGORY_LABEL[c]}`} onClick={() => start(c)}>
                     Zmień
                   </button>
                 </td>
@@ -176,15 +178,16 @@ export default function RulesView({ app }: { app: AppState }) {
   return (
     <section className="rules">
       <div className="detail-inner">
+        <h1 className="page-title">Regulaminy</h1>
         <div className="toolbar" style={{ marginTop: 0 }}>
-          <input type="search" placeholder="Szukaj w statucie i regulaminach (np. „termin rozpatrzenia”, „§ 31”, „art. 62”)…" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} />
+          <input type="search" aria-label="Szukaj w regulaminach" placeholder="Szukaj w statucie i regulaminach (np. „termin rozpatrzenia”, „§ 31”, „art. 62”)…" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} />
           <button className="btn primary" onClick={() => setImporting(true)}>
             + Wczytaj dokument
           </button>
         </div>
         {q.trim().length >= 3 && (
           <div className="card">
-            <h3>Wyniki: {hits.length}</h3>
+            <h2>Wyniki: {hits.length}</h2>
             {hits.map((h, i) => (
               <div key={i} className="rule-hit">
                 <strong>
@@ -208,9 +211,9 @@ export default function RulesView({ app }: { app: AppState }) {
         {docs.map((d) => (
           <div key={d.id} className="card" style={d.supersededBy ? { opacity: 0.6 } : undefined}>
             <div className="row" style={{ alignItems: "center" }}>
-              <h3 style={{ flex: "1 1 auto" }}>
+              <h2 style={{ flex: "1 1 auto" }}>
                 {d.title} <span className="chip">{RULES_KIND_LABEL[d.kind]}</span> {d.supersededBy && <span className="chip warn">zastąpiony</span>}
-              </h3>
+              </h2>
               <span style={{ flex: "0 0 auto", display: "flex", gap: 6 }}>
                 {d.file && (
                   <a className="btn small" href={fileUrl(d.file.id)} target="_blank" rel="noreferrer">

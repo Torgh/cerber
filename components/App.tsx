@@ -41,7 +41,10 @@ export default function App() {
   const [start, setStart] = useState<{ id: number; step: StepAction } | null>(null);
   const started = useCallback(() => setStart(null), []);
   const [state, setState] = useState<{ db: Db; today: string; dataDir: string; mailFrom: string | null } | null>(null);
+  /** What the user did and it failed: stays until they close it or do the next thing. */
   const [error, setError] = useState<string | null>(null);
+  /** Why the data on the screen may be out of date; goes away with the next successful look. */
+  const [stale, setStale] = useState<string | null>(null);
   /** Files in the watched folder that could not be read. */
   const [unread, setUnread] = useState<string[]>([]);
   const [route, setRoute] = useState<Route>({ tab: "cases" });
@@ -80,9 +83,9 @@ export default function App() {
     try {
       const s = await loadState();
       if (s) receive(s);
-      setError(null);
+      setStale(null);
     } catch (e) {
-      setError((e as Error).message);
+      setStale((e as Error).message);
     }
   }, [receive]);
 
@@ -97,9 +100,9 @@ export default function App() {
           since = s.db.updatedAt;
           receive(s);
         }
-        setError(null);
+        if (!stop) setStale(null);
       } catch (e) {
-        if (!stop) setError((e as Error).message);
+        if (!stop) setStale((e as Error).message);
       }
     };
     void tick();
@@ -163,6 +166,7 @@ export default function App() {
   const runDemo = async (load: boolean) => {
     if (!load && !(await ask({ title: "Usunąć dane demo?", text: "Twoje własne sprawy i regulaminy zostaną.", yes: "Usuń demo", danger: true }))) return;
     setDemoBusy(true);
+    setError(null);
     try {
       const r = await demo(load);
       await reload();
@@ -181,7 +185,7 @@ export default function App() {
     if (ready) document.title = `${screen} · Cerber`;
   }, [screen, ready]);
 
-  if (!state) return <div className="empty">{error ? <p className="error">{error}</p> : "Ładowanie…"}</div>;
+  if (!state) return <div className="empty">{stale ? <p className="error" role="alert">{stale}</p> : "Ładowanie…"}</div>;
   const openCase: AppState["openCase"] = (id, step) => {
     const draftId = step?.type === "open-draft" ? step.draftId : undefined;
     setStart(step && !draftId ? { id, step } : null);
@@ -206,10 +210,15 @@ export default function App() {
       <nav className="rail" aria-label="Główna">
         {/* eslint-disable-next-line @next/next/no-img-element -- a static SVG, nothing to optimise */}
         <img className="logo" src="/icon-small.svg" width={34} height={34} alt="Cerber" />
-        <button className="rail-btn" aria-label={todo ? `Sprawy, wymaga działania: ${todo}` : "Sprawy"} title={todo ? `Wymaga działania: ${todo}` : "Sprawy"} aria-current={tab === "cases" ? "page" : undefined} onClick={() => go(tab === "cases" ? { tab, list: true } : lastCases.current)}>
+        <button className="rail-btn" title={todo ? `Wymaga działania: ${todo}` : "Sprawy"} aria-current={tab === "cases" ? "page" : undefined} onClick={() => go(tab === "cases" ? { tab, list: true } : lastCases.current)}>
           <List />
           <span>Sprawy</span>
-          {todo > 0 && <span className="badge">{todo}</span>}
+          {todo > 0 && (
+            <span className="badge">
+              <span className="sr-only">, wymaga działania: </span>
+              {todo}
+            </span>
+          )}
         </button>
         <button className="rail-btn" aria-label="Regulaminy" title="Regulaminy" aria-current={tab === "rules" ? "page" : undefined} onClick={() => go({ tab: "rules" })}>
           <Book />
@@ -236,9 +245,8 @@ export default function App() {
             onSelect={select}
             onNew={() => setCreating(true)}
           />
-          <section className="detail" ref={detail}>
-            {error && <div className="error">{error}</div>}
-            {unread.length > 0 && <div className="error">Nie udało się odczytać z folderu skrzynki: {unread.join(", ")}.</div>}
+          <main className="detail" ref={detail}>
+            {unread.length > 0 && <div className="error" role="alert">Nie udało się odczytać z folderu skrzynki: {unread.join(", ")}.</div>}
             {current ? (
               <CaseView key={current.id} app={app} c={current} start={start?.id === current.id ? start.step : undefined} onStarted={started} draftId={route.draftId} onDraft={(id) => go({ tab: "cases", caseId: current.id, draftId: id ?? undefined })} onBack={() => go({ tab: "cases", list: true })} />
             ) : (
@@ -252,11 +260,23 @@ export default function App() {
                 dropDemo={hasDemo && !demoBusy ? () => void runDemo(false) : undefined}
               />
             )}
-          </section>
+          </main>
         </div>
       ) : (
-        <div className="main single">{tab === "rules" ? <RulesView app={app} /> : tab === "stats" ? <StatsView app={app} /> : <SettingsView app={app} theme={theme} onTheme={setTheme} demo={{ has: hasDemo, busy: demoBusy, run: (load) => void runDemo(load) }} />}</div>
+        <main className="main single">{tab === "rules" ? <RulesView app={app} /> : tab === "stats" ? <StatsView app={app} /> : <SettingsView app={app} theme={theme} onTheme={setTheme} demo={{ has: hasDemo, busy: demoBusy, run: (load) => void runDemo(load) }} />}</main>
       )}
+      {/* Above every tab: a failed action or a lost connection matters wherever the user is. */}
+      <div className="alerts" role="alert">
+        {stale && <div className="error">{stale} Widoczne dane mogą być nieaktualne.</div>}
+        {error && (
+          <div className="error">
+            <span>{error}</span>
+            <button className="btn small" onClick={() => setError(null)}>
+              Zamknij
+            </button>
+          </div>
+        )}
+      </div>
       {undo && (
         <div className="toast" role="status">
           <span>Usunięto: {undo.label}</span>
@@ -265,6 +285,7 @@ export default function App() {
             onClick={() => {
               const { id, kind, case: c } = undo;
               setUndo(null);
+              setError(null);
               void action("restoreTrash", { id })
                 .then(reload)
                 .then(() => kind === "case" && c && openCase(c.id))

@@ -513,6 +513,8 @@ export interface TrashItem {
   /** The events the file was in, or those sent from the draft. */
   events?: { caseId: number; eventId: string }[];
   file?: FileRef;
+  /** The draft the file was attached to; without it the file was in `events`. */
+  draftId?: string;
   inbox?: InboxItem;
   observation?: Observation;
   cost?: Cost;

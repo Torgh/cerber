@@ -11,7 +11,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ["lib/**/*.test.ts", "app/**/*.test.ts", "mcp/**/*.test.ts"],
+    include: ["lib/**/*.test.ts", "app/**/*.test.ts", "mcp/**/*.test.ts", "components/**/*.test.ts"],
     // The first date formatting loads ICU data, and the MCP test starts a server: slow on a cold CI runner.
     testTimeout: 30_000,
     coverage: {

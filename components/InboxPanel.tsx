@@ -63,7 +63,7 @@ function Item({ app, item }: { app: AppState; item: InboxItem }) {
         </button>
         {why && <span className="muted">Pasuje: {why}</span>}
       </div>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
     </li>
   );
 }
@@ -125,7 +125,7 @@ export function InboxPanel({ app }: { app: AppState }) {
         </button>
       </form>
       {!items.length && <div className="muted">Upuść tu e-mail (.msg, .eml), skan albo zdjęcie. Cerber zaproponuje sprawę i odczyta daty.</div>}
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       {items.length > 0 && (
         <ul>
           {items.map((x) => (

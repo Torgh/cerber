@@ -2,7 +2,7 @@ import { today } from "@/lib/dates";
 import * as ops from "@/lib/ops";
 import { mutate } from "@/lib/server/db";
 import { deleteStored } from "@/lib/server/files";
-import { checkOrigin, handle } from "@/lib/server/http";
+import { badArgs, checkOrigin, handle, readJson } from "@/lib/server/http";
 import type { Case, Db, FileRef } from "@/lib/types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -114,11 +114,13 @@ function released(op: string, result: any): FileRef[] {
 export async function POST(req: Request) {
   return handle(async () => {
     checkOrigin(req);
-    const { op, args } = (await req.json()) as { op: unknown; args: any };
+    const { op, args } = await readJson<{ op: unknown; args: any }>(req);
     // An unknown operation throws inside mutate, before anything is written.
     const { result, gone } = await mutate((db: Db) => {
       const result = run(db, op, args ?? {});
       return { result, gone: ops.unreferenced(db, released(String(op), result)) };
+    }).catch((err) => {
+      throw badArgs(op, err);
     });
     for (const f of gone) await deleteStored(f);
     return { ok: true, result };

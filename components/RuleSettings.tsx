@@ -30,7 +30,7 @@ export function LawsCard({ app }: { app: AppState }) {
   const lacking = LAWS.filter((l) => !docs.some((d) => d.law!.act === l.act));
   return (
     <div className="card">
-      <h3>Ustawy</h3>
+      <h2>Ustawy</h2>
       <p className="muted" style={{ marginTop: 4 }}>
         Teksty jednolite z Dziennika Ustaw, pobierane z API Sejmu. Do API trafia tylko numer aktu. Pisma powołują przepis dopiero, gdy jest tutaj.
       </p>
@@ -66,7 +66,7 @@ export function LawsCard({ app }: { app: AppState }) {
           </tbody>
         </table>
       </div>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       {lacking.length > 1 && (
         <button className="btn primary" disabled={busy} onClick={() => get(lacking.map((l) => l.key))}>
           {busy ? "Pobieranie…" : "Pobierz wszystkie"}
@@ -99,7 +99,7 @@ function CountEditor({ value, onSave, onClose }: { value?: Count & { source: str
       <button className="btn small" aria-label="Anuluj" onClick={onClose}>
         ✕
       </button>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
     </div>
   );
 }
@@ -115,7 +115,7 @@ export function OrganRules({ app }: { app: AppState }) {
   ];
   return (
     <div className="card">
-      <h3>Odwołania według statutu</h3>
+      <h2>Odwołania według statutu</h2>
       <p className="muted" style={{ marginTop: 4 }}>
         Termin z tabeli wyżej nie dotyczy odwołań. Po odmowie podpisanej przez organ Cerber sam doda Twój termin na odwołanie, jeśli wpiszesz go tutaj.
       </p>
@@ -221,7 +221,7 @@ function FilingRow({ app, category }: { app: AppState; category: Category }) {
             <span>Treść wzoru (opcjonalnie). Przepisz ją z dokumentu, a w miejsca do wypełnienia wstaw: {Object.keys(TEMPLATE_FIELDS).map((x) => `{${x}}`).join(" ")}</span>
             <textarea rows={8} value={template} onChange={(e) => setTemplate(e.target.value)} />
           </label>
-          {error && <div className="error">{error}</div>}
+          {error && <div className="error" role="alert">{error}</div>}
         </div>
       </td>
     </tr>
@@ -283,7 +283,7 @@ export function CoopCard({ app }: { app: AppState }) {
           </label>
         ))}
       </div>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <button
         className="btn small primary"
         style={{ justifySelf: "start" }}

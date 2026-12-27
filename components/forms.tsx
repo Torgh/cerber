@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { deadlineFrom, formatDate, isValidDate, plCount } from "@/lib/dates";
 import { organOf, replyRule } from "@/lib/filing";
 import { inboxEvent } from "@/lib/inbox";
@@ -239,7 +239,7 @@ export function CaseForm({ c, onClose, onSaved }: { c: Case; onClose: () => void
             </label>
           )}
       </div>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="actions">
         <CancelButton />
         <button className="btn primary" disabled={busy || !title.trim()} onClick={save}>
@@ -308,6 +308,7 @@ export function EventForm({
   const rule = outgoing ? replyRule(db, c.category, kind, addressee || undefined) : undefined;
   const mode = chosenMode === "rule" && !rule ? "days" : chosenMode;
   const setMode = setChosenMode;
+  const modeName = useId();
   // Which letters this reply answers; each can be unticked (an interim reply settles nothing).
   const open = kind === "response" && !event && isValidDate(date) ? answerable(c, date, authority.trim() || undefined) : [];
   const checks = draft ? presend(db, c, { ...draft, kind, addressee: addressee || undefined, authority: external ? authority : undefined, senderId: senderId || undefined }, today).filter((x) => x.level !== "ok") : [];
@@ -546,7 +547,7 @@ export function EventForm({
           <legend>Termin odpowiedzi</legend>
           {rule && (
             <label className="radio">
-              <input type="radio" checked={mode === "rule"} onChange={() => setMode("rule")} />
+              <input type="radio" name={modeName} checked={mode === "rule"} onChange={() => setMode("rule")} />
               Z regulaminu: {plCount(rule)} ({rule.source})
             </label>
           )}
@@ -554,17 +555,17 @@ export function EventForm({
             <div className="muted">Nie zapisano, ile czasu ma ten organ. Regułę ze statutu ustawisz w Regulaminach.</div>
           )}
           <label className="radio">
-            <input type="radio" checked={mode === "days"} onChange={() => setMode("days")} />
+            <input type="radio" name={modeName} checked={mode === "days"} onChange={() => setMode("days")} />
             Liczba dni:
-            <input type="number" min={1} style={{ width: 90 }} value={days} onFocus={() => setMode("days")} onChange={(e) => setDays(e.target.value)} />
+            <input type="number" aria-label="Liczba dni" min={1} style={{ width: 90 }} value={days} onFocus={() => setMode("days")} onChange={(e) => setDays(e.target.value)} />
           </label>
           <label className="radio">
-            <input type="radio" checked={mode === "date"} onChange={() => setMode("date")} />
+            <input type="radio" name={modeName} checked={mode === "date"} onChange={() => setMode("date")} />
             Konkretna data:
-            <input type="date" style={{ width: 170 }} value={due} onFocus={() => setMode("date")} onChange={(e) => setDue(e.target.value)} />
+            <input type="date" aria-label="Data terminu" style={{ width: 170 }} value={due} onFocus={() => setMode("date")} onChange={(e) => setDue(e.target.value)} />
           </label>
           <label className="radio">
-            <input type="radio" checked={mode === "none"} onChange={() => setMode("none")} />
+            <input type="radio" name={modeName} checked={mode === "none"} onChange={() => setMode("none")} />
             Bez terminu (ustawię później)
           </label>
           {(mode === "days" || mode === "date") && (
@@ -595,7 +596,7 @@ export function EventForm({
           </div>
         </fieldset>
       )}
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="actions">
         <CancelButton />
         <button className="btn primary" disabled={busy || !validDate} onClick={save}>
@@ -742,7 +743,7 @@ export function DeadlineForm({
           Wcześniej obiecane: {deadline.history.map((h) => `${formatDate(h.due)}${h.movedOn > h.due ? " (minął)" : ""}`).join(" → ")} → {formatDate(deadline.due)}
         </div>
       )}
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="actions">
         {deadline && (
           <>
@@ -842,7 +843,7 @@ export function PersonForm({ person, people, onClose, onSaved }: { person?: Pers
         <span>Notatka</span>
         <input type="text" value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="actions">
         {person && (
           <button
@@ -895,7 +896,7 @@ export function LinkForm({ c, cases, event, onClose, onSaved }: { c: Case; cases
           ))}
         </select>
       </label>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="actions">
         <CancelButton />
         <button className="btn primary" disabled={busy || !otherId} onClick={save}>

@@ -131,7 +131,7 @@ export function DataSections({ app }: { app: AppState }) {
           <p className="muted">Pusto. Usunięte sprawy, zdarzenia, projekty i pliki czekają tu {TRASH_DAYS} dni.</p>
         )}
       </section>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
     </>
   );
 }

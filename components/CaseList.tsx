@@ -80,7 +80,7 @@ export default function CaseList({
   const groups = (["act", "open", "closed"] as const).map((g) => ({ g, items: visible.filter((r) => group(r) === g) })).filter((x) => x.items.length);
 
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" aria-label="Lista spraw">
       <div className="sidebar-head">
         <div className="top">
           <div>

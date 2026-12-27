@@ -5,7 +5,7 @@ import { ccEmails, draftVersion, emailOf, letterEml, validEmail } from "@/lib/pa
 import { emptyFields } from "@/lib/presend";
 import { mutate, readDb } from "@/lib/server/db";
 import { deleteStored, storeFile } from "@/lib/server/files";
-import { checkOrigin, handle } from "@/lib/server/http";
+import { checkOrigin, handle, readJson } from "@/lib/server/http";
 import { packageFiles } from "@/lib/server/letterPdf";
 import { mailAccount, sendMail } from "@/lib/server/mail";
 import type { FileRef } from "@/lib/types";
@@ -22,7 +22,7 @@ export async function POST(req: Request) {
   return handle(async () => {
     if (!req.headers.get("origin")) throw new OpError("Wysłać można tylko z aplikacji.", 403);
     checkOrigin(req);
-    const { caseId, draftId, version, to, cc } = (await req.json()) as { caseId: number; draftId: string; version: string; to: string; cc: string[] };
+    const { caseId, draftId, version, to, cc } = await readJson<{ caseId: number; draftId: string; version: string; to: string; cc: string[] }>(req);
     const account = mailAccount();
     if (!account) throw new OpError("Nie ustawiono konta poczty (CERBER_SMTP_… w .env.local).");
     const key = `${caseId}/${draftId}`;

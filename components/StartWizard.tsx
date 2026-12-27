@@ -135,7 +135,7 @@ export function StartWizard({ app, onClose, onNewCase }: { app: AppState; onClos
           )}
         </>
       )}
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="actions">
         {step === 0 ? (
           <CancelButton />

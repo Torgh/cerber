@@ -5,6 +5,7 @@
  */
 import { nanoid } from "nanoid";
 import { addDays, deadlineFrom, formatDate, formatLong, isValidDate, today } from "./dates";
+import { OpError } from "./errors";
 import { filingRule, replyRule } from "./filing";
 import { inboxEvent, inboxMatches, inboxTitle } from "./inbox";
 import { ccFor, fillBlanks, replyLetter, withCc, withGroup, type LetterVariant } from "./letters";
@@ -15,6 +16,7 @@ import { scopedDb } from "./scope";
 import { caseStatus } from "./status";
 import { TEMPLATE_FIELDS, unknownFields } from "./template";
 import {
+  CATEGORIES,
   COST_LABEL,
   EVENT_KINDS,
   OUTGOING_KINDS,
@@ -54,14 +56,7 @@ import {
   type TrashItem,
 } from "./types";
 
-export class OpError extends Error {
-  constructor(
-    message: string,
-    public status = 400,
-  ) {
-    super(message);
-  }
-}
+export { OpError };
 
 const now = () => new Date().toISOString();
 
@@ -120,7 +115,8 @@ export interface CaseInput {
 }
 
 export function createCase(db: Db, input: CaseInput): Case {
-  if (!input.title.trim()) throw new OpError("Sprawa musi mieć tytuł.");
+  if (!input.title?.trim()) throw new OpError("Sprawa musi mieć tytuł.");
+  if (!CATEGORIES.includes(input.category)) throw new OpError("Wybierz rodzaj sprawy.");
   const t = now();
   const c: Case = {
     id: db.nextCaseId++,
@@ -252,7 +248,17 @@ function restoreDraft(db: Db, c: Case, x: TrashItem) {
   }
 }
 
+function restoreDraftFile(db: Db, x: TrashItem) {
+  const c = db.cases.find((o) => o.id === x.caseId);
+  const d = c?.drafts.find((o) => o.id === x.draftId);
+  if (!c || !d) throw new OpError("Projekt, z którego usunięto plik, też jest usunięty. Najpierw przywróć projekt.");
+  if (d.sentAt) throw new OpError("To pismo zostało już wysłane bez tego pliku.");
+  if (!d.files?.some((f) => f.id === x.file!.id)) d.files = [...(d.files ?? []), { ...x.file! }];
+  touch(db, c);
+}
+
 function restoreFile(db: Db, x: TrashItem) {
+  if (x.draftId) return restoreDraftFile(db, x);
   const holders = (x.events ?? []).flatMap((w) => {
     const c = db.cases.find((o) => o.id === w.caseId);
     const e = c?.events.find((o) => o.id === w.eventId);
@@ -1190,6 +1196,7 @@ export function removeDraftFile(db: Db, caseId: number, draftId: string, fileId:
   const f = d.files?.find((x) => x.id === fileId);
   if (!f) throw new OpError("Nie ma takiego pliku.", 404);
   if (d.sentAt) throw new OpError("To pismo zostało już wysłane.");
+  toTrash(db, { kind: "file", label: `Załącznik ${f.name}`, caseId, demo: c.demo, file: { ...f }, draftId });
   d.files = d.files!.filter((x) => x.id !== fileId);
   touch(db, c);
   return f;

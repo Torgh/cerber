@@ -2,6 +2,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { nanoid } from "nanoid";
+import { OpError } from "../errors";
 import type { FileRef } from "../types";
 import { dataDir } from "./db";
 import { pdfPageCount } from "./pdf";
@@ -35,12 +36,12 @@ const filesDir = () => path.join(dataDir(), "files");
 
 /** Only ids this module made – never a path a caller could steer. */
 export function filePath(f: Pick<FileRef, "id" | "name">): string {
-  if (!/^[\w-]{6,30}$/.test(f.id)) throw new Error("Nieprawidłowy identyfikator pliku.");
+  if (!/^[\w-]{6,30}$/.test(f.id)) throw new OpError("Nieprawidłowy identyfikator pliku.");
   return path.join(filesDir(), f.id + path.extname(f.name).toLowerCase().replace(/[^.a-z0-9]/g, ""));
 }
 
 export async function storeFile(name: string, data: Uint8Array): Promise<FileRef> {
-  if (data.byteLength > MAX_FILE_BYTES) throw new Error(`Plik ${name} jest za duży (maks. 50 MB).`);
+  if (data.byteLength > MAX_FILE_BYTES) throw new OpError(`Plik ${name} jest za duży (maks. 50 MB).`, 413);
   const ref: FileRef = { id: nanoid(12), name: path.basename(name), mime: mimeOf(name), size: data.byteLength };
   if (ref.mime === "application/pdf") ref.pages = await pdfPageCount(data).catch(() => undefined);
   await fs.mkdir(filesDir(), { recursive: true });
@@ -52,8 +53,8 @@ export async function storeFile(name: string, data: Uint8Array): Promise<FileRef
 export async function storeFromPath(p: string): Promise<FileRef> {
   const abs = path.resolve(p);
   const stat = await fs.stat(abs).catch(() => undefined);
-  if (!stat?.isFile()) throw new Error(`Nie ma pliku: ${abs}`);
-  if (stat.size > MAX_FILE_BYTES) throw new Error(`Plik ${abs} jest za duży (maks. 50 MB).`);
+  if (!stat?.isFile()) throw new OpError(`Nie ma pliku: ${abs}`);
+  if (stat.size > MAX_FILE_BYTES) throw new OpError(`Plik ${abs} jest za duży (maks. 50 MB).`, 413);
   return storeFile(path.basename(abs), new Uint8Array(await fs.readFile(abs)));
 }
 

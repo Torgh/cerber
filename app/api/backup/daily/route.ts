@@ -1,6 +1,6 @@
 import { restoreCopy } from "@/lib/server/backup";
 import { listCopies } from "@/lib/server/db";
-import { checkOrigin, handle } from "@/lib/server/http";
+import { checkOrigin, handle, readJson } from "@/lib/server/http";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +13,7 @@ export async function GET() {
 export async function POST(req: Request) {
   return handle(async () => {
     checkOrigin(req);
-    const { name } = (await req.json()) as { name: unknown };
+    const { name } = await readJson<{ name: unknown }>(req);
     return await restoreCopy(String(name));
   });
 }

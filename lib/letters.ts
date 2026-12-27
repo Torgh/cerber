@@ -5,6 +5,7 @@
  * (lib/presend.ts) points out. My notes and Claude's remarks for me never go into a letter.
  */
 import { deadlineFrom, formatDate, formatLong, plCount, plDays } from "./dates";
+import { OpError } from "./errors";
 import { excuseByKey, excuseSupport } from "./excuses";
 import { bestSender, filingRule, lastReply, nextRung, replyRule } from "./filing";
 import { claimTotal, costsOf, money } from "./records";
@@ -395,12 +396,12 @@ export function replyLetter(db: LetterDb, c: Case, today: string, o: ReplyOption
 
   if (o.variant === "form") {
     const template = filingRule(db, c.category)?.template;
-    if (!template) throw new Error("Nie zapisano wzoru dla tej kategorii. Dodasz go w Regulaminach, w wymogach formalnych.");
+    if (!template) throw new OpError("Nie zapisano wzoru dla tej kategorii. Dodasz go w Regulaminach, w wymogach formalnych.");
     const open = (reply?.analysis?.points ?? []).filter((p, i) => (o.points ? o.points.includes(i) : p.answered !== "yes")).map((p) => p.point);
     return { ...make("Wniosek", "letter", "board", { heading: "", paragraphs: [], demands: [], closing: [] }), body: formBody(db, template, { senderId, subject: c.title, facts: c.description, demands: open }) };
   }
 
-  if (!reply && o.variant === "missing") throw new Error("Nie ma odpowiedzi spółdzielni, do której można się odnieść.");
+  if (!reply && o.variant === "missing") throw new OpError("Nie ma odpowiedzi spółdzielni, do której można się odnieść.");
   // The points of every case, numbered through the whole letter.
   let n = 0;
   const groups = cases.flatMap((x, i) => {

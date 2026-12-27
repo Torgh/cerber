@@ -158,6 +158,30 @@ describe("drafts", () => {
     expect(() => ops.removeDraftFile(db, 1, r.draft.id, photo.id)).toThrow("pliku");
   });
 
+  it("keeps a file removed from a draft in the trash", () => {
+    const db = emptyDb();
+    const { draft } = ops.startCase(db, { title: "Lampa", category: "defect", draft: { title: "Zgłoszenie", body: "x", files: [photo] } });
+    const remove = () => {
+      ops.removeDraftFile(db, 1, draft.id, photo.id);
+      return db.trash.at(-1)!;
+    };
+    expect(remove()).toMatchObject({ kind: "file", label: "Załącznik zdjecie.jpg", caseId: 1, draftId: draft.id });
+    expect(ops.unreferenced(db, [photo])).toEqual([]); // stays on disk
+    ops.restoreTrash(db, db.trash[0].id);
+    expect(draft.files).toEqual([photo]);
+    expect(db.trash).toEqual([]);
+
+    // Nowhere to put it back: it stays in the trash.
+    const { id } = remove();
+    ops.deleteDraft(db, 1, draft.id);
+    expect(() => ops.restoreTrash(db, id)).toThrow("Najpierw przywróć projekt");
+    ops.restoreTrash(db, db.trash.at(-1)!.id);
+    ops.sendDraft(db, 1, draft.id, { date: "2026-10-12" });
+    expect(() => ops.restoreTrash(db, id)).toThrow("wysłane bez tego pliku");
+    expect(db.trash.map((x) => x.id)).toEqual([id]);
+    expect(ops.unreferenced(db, ops.dropTrash(db, () => true))).toEqual([photo]);
+  });
+
   it("checks a letter before it goes out", () => {
     const { db, c } = setup();
     const levels = (d: Parameters<typeof presend>[2], today = "2026-10-10") => presend(db, c, d, today).map((x) => `${x.level}: ${x.text}`).join("\n");

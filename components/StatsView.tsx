@@ -33,12 +33,14 @@ function Table({ title, rows }: { title: string; rows: { name: string; s: Summar
   if (!rows.length) return null;
   return (
     <div className="card">
-      <h3>{title}</h3>
+      <h2>{title}</h2>
       <div style={{ overflowX: "auto" }}>
         <table className="stats">
           <thead>
             <tr>
-              <th></th>
+              <th>
+                <span className="sr-only">Grupa</span>
+              </th>
               <th className="num">Pisma</th>
               <th className="num">W terminie</th>
               <th className="num">Po terminie</th>
@@ -93,7 +95,7 @@ export default function StatsView({ app }: { app: AppState }) {
             <Table title="Według sygnatury (inicjały prowadzącego)" rows={s.byHandler.map((h) => ({ name: h.handler, s: h.s }))} />
             {s.promises.items.length > 0 && (
               <div className="card">
-                <h3>Przesuwane obietnice</h3>
+                <h2>Przesuwane obietnice</h2>
                 <ul style={{ margin: 0, paddingLeft: 18 }}>
                   {s.promises.items.map((p, i) => (
                     <li key={i}>
@@ -105,7 +107,7 @@ export default function StatsView({ app }: { app: AppState }) {
               </div>
             )}
             <div className="card">
-              <h3>Pisma</h3>
+              <h2>Pisma</h2>
               <div style={{ overflowX: "auto" }}>
                 <table className="stats">
                   <thead>
