@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { samplePdf, withTempDataDir } from "@/lib/testUtils";
 import * as ops from "@/lib/ops";
 import { mutate } from "@/lib/server/db";
+import { handle } from "@/lib/server/http";
 import type { Case, Db } from "@/lib/types";
 import { POST as action } from "./action/route";
 import { GET as calendar } from "./calendar/route";
@@ -51,6 +52,43 @@ describe("API", () => {
 
     await action(json({ op: "deleteEvent", args: { caseId: 1, eventId: ev.id } }));
     expect((await getState()).db.cases[0].events).toHaveLength(0);
+  });
+
+  it("answers bad input with a 4xx in Polish and changes nothing", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const raw = (body: string, origin = ORIGIN) => new Request(`${ORIGIN}/api/action`, { method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body });
+    const args = (value: string) => {
+      const f = new FormData();
+      f.set("op", "addEvent");
+      f.set("args", value);
+      return new Request(`${ORIGIN}/api/upload`, { method: "POST", headers: { Origin: ORIGIN }, body: f });
+    };
+    const cases: [Promise<Response>, number, string][] = [
+      [action(raw("{bad")), 400, "oczekiwano danych JSON"],
+      [action(raw("null")), 400, "oczekiwano danych JSON"],
+      [action(raw("{}", "null")), 403, "Niedozwolone źródło"],
+      [action(json({ op: "createCase", args: {} })), 400, "tytuł"],
+      [action(json({ op: "createCase", args: { title: "x", category: "zoo" } })), 400, "rodzaj sprawy"],
+      [action(json({ op: "createCase", args: { title: 5, category: "defect" } })), 400, "Nieprawidłowe dane operacji createCase"],
+      [upload(raw("{}")), 400, "oczekiwano formularza"],
+      [upload(args("{bad")), 400, "args"],
+      [upload(args("{}")), 404, "Nie ma sprawy"],
+    ];
+    for (const [res, status, text] of cases) {
+      const r = await res;
+      expect([r.status, ((await r.json()) as { error: string }).error]).toEqual([status, expect.stringContaining(text)]);
+    }
+    expect((await getState()).db.cases).toEqual([]);
+    vi.restoreAllMocks();
+  });
+
+  it("does not show the inside of an unexpected error", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await handle(() => Promise.reject(new Error("ENOENT C:/tajne")));
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { error: string }).error).toContain("Nieoczekiwany błąd Cerbera");
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
   });
 
   it("marks a draft as sent with the proof of sending", async () => {

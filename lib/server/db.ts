@@ -7,6 +7,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { OpError } from "../errors";
 import { emptyDb, type Db } from "../types";
 
 export function dataDir(): string {
@@ -51,7 +52,7 @@ async function withLock<T>(fn: () => Promise<T>): Promise<T> {
         continue;
       }
       if (Date.now() > deadline && code !== "EEXIST") throw err;
-      if (Date.now() > deadline) throw new Error("Baza jest zajęta przez inny zapis – spróbuj ponownie.");
+      if (Date.now() > deadline) throw new OpError("Baza jest zajęta przez inny zapis – spróbuj ponownie.", 503);
       await sleep(30 + Math.random() * 50);
     }
   }
