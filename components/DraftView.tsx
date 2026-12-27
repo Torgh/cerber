@@ -112,10 +112,10 @@ export function DraftView({
           ]}
         />
       </header>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="letter-cols">
         <Paper body={body} />
-        <aside className="letter-side">
+        <aside className="letter-side" aria-label="Wysyłka pisma">
           {!d.sentAt && (
             <section className="panel">
               <h2>1. Sprawdź</h2>

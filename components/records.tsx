@@ -49,7 +49,7 @@ export function CallForm({ c, today, onClose, onSaved }: FormProps) {
       <p className="muted" style={{ margin: 0 }}>
         Obietnica z datą trafi do terminów spółdzielni i Cerber jej przypilnuje. Rozmowę trudno potem udowodnić, więc ważne ustalenia potwierdź pismem lub e-mailem.
       </p>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="actions">
         <CancelButton />
         <button
@@ -107,7 +107,7 @@ export function ObservationForm({ c, today, onClose, onSaved }: FormProps) {
         <span>Uwagi (np. czym mierzono, kto widział; trafią do wydruku sprawy)</span>
         <input type="text" value={v.note} onChange={set("note")} />
       </label>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="actions">
         <CancelButton />
         <button
@@ -163,8 +163,8 @@ export function CostForm({ c, today, onClose, onSaved }: FormProps) {
         <span>Rachunek, faktura lub wycena (niewymagane)</span>
         <input type="file" accept=".pdf,image/*,.doc,.docx,.odt" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
       </label>
-      {v.amount.trim() && amount === undefined && <div className="error">Podaj kwotę, np. 249,90.</div>}
-      {error && <div className="error">{error}</div>}
+      {v.amount.trim() && amount === undefined && <div className="error" role="alert">Podaj kwotę, np. 249,90.</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="actions">
         <CancelButton />
         <button
@@ -219,7 +219,7 @@ export function SuitForm({ c, today, onClose, onSaved }: FormProps) {
       <p className="muted" style={{ margin: 0 }}>
         Cerber nie przesuwa tego terminu z weekendu na poniedziałek, żeby zostawić zapas, i nie układa pozwu. Skonsultuj go z prawnikiem. Uchwał Zarządu i Rady Nadzorczej ten przepis nie dotyczy.
       </p>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="actions">
         <CancelButton />
         <button

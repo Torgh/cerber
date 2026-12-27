@@ -13,11 +13,11 @@ export function useCopy() {
   return { copied, copy };
 }
 
-export function StepCard({ step, copied, onRun, className = "" }: { step: Step; copied: string | null; onRun: (a: StepAction) => void; className?: string }) {
+export function StepCard({ step, copied, onRun, className = "", of }: { step: Step; copied: string | null; onRun: (a: StepAction) => void; className?: string; /** The case, where steps of several are shown. */ of?: string }) {
   const label = (a: StepAction) => (a.type === "ask" && copied === a.command ? "Skopiowano ✓" : a.label);
   const { primary, secondary } = step;
   return (
-    <section className={`panel next-step${step.tone === "late" ? " late" : ""} ${className}`} aria-label="Następny krok">
+    <section className={`panel next-step${step.tone === "late" ? " late" : ""} ${className}`} aria-label={of ? `Następny krok: ${of}` : "Następny krok"}>
       <div className="label" style={{ color: step.tone === "late" ? "var(--late-text)" : "var(--soon)" }}>
         {step.kicker}
       </div>

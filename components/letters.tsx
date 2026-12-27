@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { checkCitations, CITATION_LABEL } from "@/lib/citations";
 import { excuseByKey, excuseCaution, excusesIn } from "@/lib/excuses";
 import { bestSender, filingRule, lastReply, memberNeeded } from "@/lib/filing";
@@ -453,7 +453,7 @@ export function NewCase({ db: all, incoming, reload, onClose, onSaved }: { db: D
         </>
       )}
 
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="actions">
         {step === 1 ? (
           <button className="btn spacer" disabled={busy || !title.trim() || files.length > 0 || !!incoming} title={files.length || incoming ? "Pliki zapiszą się razem z pismem" : "Gdy pismo już wysłano albo jeszcze go nie potrzebujesz"} onClick={saveCase}>
@@ -492,6 +492,7 @@ const PLAIN: LetterVariant[] = ["inquiry", "form", "outside", "claim"];
 export function Compose({ db: all, c, today, initial, reload, onClose, onSaved }: { db: Db; c: Case; today: string; initial?: LetterVariant; reload: () => Promise<void>; onClose: () => void; onSaved: (draftId: string) => void }) {
   const db = useMemo(() => scopedDb(all, c), [all, c]);
   const suggested = suggestedVariants(c, today);
+  const variantName = useId();
   const [variant, setVariant] = useState<LetterVariant>(initial ?? suggested[0] ?? "reminder");
   const reply = lastReply(c);
   const points = reply?.analysis?.points ?? [];
@@ -564,7 +565,7 @@ export function Compose({ db: all, c, today, initial, reload, onClose, onSaved }
         <legend>Rodzaj</legend>
         {usable.map((v) => (
           <label key={v} className="radio">
-            <input type="radio" checked={variant === v} onChange={() => setVariant(v)} />
+            <input type="radio" name={variantName} checked={variant === v} onChange={() => setVariant(v)} />
             {VARIANT_LABEL[v]}
             {v === suggested[0] && <span className="chip ai">proponowane</span>}
           </label>
@@ -686,7 +687,7 @@ export function Compose({ db: all, c, today, initial, reload, onClose, onSaved }
         </div>
       )}
       <Citations body={body} rules={db.rules} />
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="actions">
         <button className="btn spacer" onClick={() => copy(command)} title={command}>
           <I.Spark size={14} /> {copied === command ? "Skopiowano polecenie" : "Niech napisze Claude"}
@@ -766,7 +767,7 @@ export function DraftEditor({ db, c, d, today, onClose, onSaved }: { db: Db; c: 
       </label>
       <Checks items={checks} />
       <Citations body={body} rules={db.rules} />
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="actions">
         <CancelButton />
         <button
@@ -825,7 +826,7 @@ export function SendForm({ db, c, d, today, from, onClose, onSent }: { db: Db; c
         <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />
         <span>Pismo i odbiorcy się zgadzają</span>
       </label>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="actions">
         <CancelButton />
         <button

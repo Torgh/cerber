@@ -32,7 +32,8 @@ export function FileViewer({ files }: { files: FileRef[] }) {
           Otwórz osobno
         </a>
       </div>
-      <div className="viewer-page">
+      {/* Focusable, so that a long scan scrolls from the keyboard. */}
+      <div className="viewer-page" role="group" aria-label="Podgląd" tabIndex={0}>
         {IMAGE.test(f.mime) ? (
           // eslint-disable-next-line @next/next/no-img-element -- a private local scan, not a page asset
           <img src={fileUrl(f.id)} alt={`Skan: ${f.name}`} className={large ? "large" : undefined} />

@@ -210,10 +210,15 @@ export default function App() {
       <nav className="rail" aria-label="Główna">
         {/* eslint-disable-next-line @next/next/no-img-element -- a static SVG, nothing to optimise */}
         <img className="logo" src="/icon-small.svg" width={34} height={34} alt="Cerber" />
-        <button className="rail-btn" aria-label={todo ? `Sprawy, wymaga działania: ${todo}` : "Sprawy"} title={todo ? `Wymaga działania: ${todo}` : "Sprawy"} aria-current={tab === "cases" ? "page" : undefined} onClick={() => go(tab === "cases" ? { tab, list: true } : lastCases.current)}>
+        <button className="rail-btn" title={todo ? `Wymaga działania: ${todo}` : "Sprawy"} aria-current={tab === "cases" ? "page" : undefined} onClick={() => go(tab === "cases" ? { tab, list: true } : lastCases.current)}>
           <List />
           <span>Sprawy</span>
-          {todo > 0 && <span className="badge">{todo}</span>}
+          {todo > 0 && (
+            <span className="badge">
+              <span className="sr-only">, wymaga działania: </span>
+              {todo}
+            </span>
+          )}
         </button>
         <button className="rail-btn" aria-label="Regulaminy" title="Regulaminy" aria-current={tab === "rules" ? "page" : undefined} onClick={() => go({ tab: "rules" })}>
           <Book />
@@ -240,8 +245,8 @@ export default function App() {
             onSelect={select}
             onNew={() => setCreating(true)}
           />
-          <section className="detail" ref={detail}>
-            {unread.length > 0 && <div className="error">Nie udało się odczytać z folderu skrzynki: {unread.join(", ")}.</div>}
+          <main className="detail" ref={detail}>
+            {unread.length > 0 && <div className="error" role="alert">Nie udało się odczytać z folderu skrzynki: {unread.join(", ")}.</div>}
             {current ? (
               <CaseView key={current.id} app={app} c={current} start={start?.id === current.id ? start.step : undefined} onStarted={started} draftId={route.draftId} onDraft={(id) => go({ tab: "cases", caseId: current.id, draftId: id ?? undefined })} onBack={() => go({ tab: "cases", list: true })} />
             ) : (
@@ -255,10 +260,10 @@ export default function App() {
                 dropDemo={hasDemo && !demoBusy ? () => void runDemo(false) : undefined}
               />
             )}
-          </section>
+          </main>
         </div>
       ) : (
-        <div className="main single">{tab === "rules" ? <RulesView app={app} /> : tab === "stats" ? <StatsView app={app} /> : <SettingsView app={app} theme={theme} onTheme={setTheme} demo={{ has: hasDemo, busy: demoBusy, run: (load) => void runDemo(load) }} />}</div>
+        <main className="main single">{tab === "rules" ? <RulesView app={app} /> : tab === "stats" ? <StatsView app={app} /> : <SettingsView app={app} theme={theme} onTheme={setTheme} demo={{ has: hasDemo, busy: demoBusy, run: (load) => void runDemo(load) }} />}</main>
       )}
       {/* Above every tab: a failed action or a lost connection matters wherever the user is. */}
       <div className="alerts" role="alert">
