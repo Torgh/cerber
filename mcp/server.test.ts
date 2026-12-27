@@ -46,6 +46,26 @@ describe("MCP server", () => {
     expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(["get_overview", "add_event", "read_document", "save_analysis", "import_rules"]));
   });
 
+  it("fits its instructions in what Claude Code reads", () => {
+    const text = client.getInstructions()!;
+    expect(text.length).toBeLessThan(4096); // the rest would be cut off without a word
+    for (const rule of ["Niczego nie wysyłasz", "Nie zgaduj dat", "Nigdy nie zakładaj domyślnego terminu", "tylko przepisy z bazy"]) expect(text).toContain(rule);
+  });
+
+  it("says what each tool may do and what its parameters mean", async () => {
+    const { tools } = await client.listTools();
+    const hints = Object.fromEntries(tools.map((t) => [t.name, t.annotations]));
+    expect(hints.get_case).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    expect(hints.get_overview).toMatchObject({ readOnlyHint: false, destructiveHint: false }); // it prepares letters
+    expect(hints.update_event).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+    expect(hints.import_law).toMatchObject({ openWorldHint: true });
+
+    type Schema = { description?: string; properties?: Record<string, Schema>; items?: Schema; anyOf?: Schema[] };
+    const bare = (s: Schema | undefined, at: string): string[] =>
+      s ? [...Object.entries(s.properties ?? {}).flatMap(([k, v]) => [...(v.description ? [] : [`${at}.${k}`]), ...bare(v, `${at}.${k}`)]), ...bare(s.items, at), ...(s.anyOf ?? []).flatMap((x) => bare(x, at))] : [];
+    expect(tools.flatMap((t) => bare(t.inputSchema as Schema, t.name))).toEqual([]);
+  });
+
   it("runs a case from the letter to the analysed reply", async () => {
     const rules = await call("import_rules", {
       title: "Regulamin usterek",
