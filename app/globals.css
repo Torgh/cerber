@@ -1754,6 +1754,26 @@ a.chip {
   font-weight: 600;
 }
 
+.alerts {
+  position: fixed;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: grid;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+}
+
+.alerts .error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  border: 1px solid var(--late-line);
+  box-shadow: 0 8px 30px rgb(0 0 0 / 25%);
+}
+
 .toast {
   position: fixed;
   left: 50%;
