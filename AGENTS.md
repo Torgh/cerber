@@ -10,7 +10,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Cerber
 
-- UI, MCP answers and README are Polish; code and comments are English.
+- UI, MCP answers, README and wiki are Polish; code and comments are English.
+- README is the short pitch and quick start. Details of features, settings, MCP tools and the code map live in the GitHub wiki (`Torgh/cerber.wiki.git`): update it when they change.
 - Every change to the data is a function in `lib/ops.ts`, run inside `mutate()` (`lib/server/db.ts`), so the web app and the MCP server follow the same rules.
 - Deadlines: calendar days, moved past Saturdays, Sundays and holidays (`lib/dates.ts`). Never invent a default deadline – a case without one is flagged for the user.
 - Tests use a temporary `CERBER_DATA_DIR`, never `~/.cerber`.
