@@ -1,15 +1,15 @@
-<h1><img src="public/icon.svg" alt="" width="40" height="40" align="center"> Cerber</h1>
+<h1><img src="public/icon.svg" alt="" width="44" height="44" align="top"> Cerber </h1>
 
 **Spółdzielnia nie odpowiada? Cerber pamięta, od ilu dni.** Zapisuje każdą sprawę, którą zgłaszasz jako lokator, liczy termin odpowiedzi według regulaminu, a gdy spółdzielnia go przekroczy, ma już gotowe ponaglenie. Claude przeczyta za Ciebie skan odpowiedzi i sprawdzi, czy powołane paragrafy naprawdę to mówią.
+
+[Szybki start](#szybki-start) · [Praca z Claude'em](#praca-z-claudeem) · [Bezpieczeństwo](#bezpieczeństwo) · [**Podręcznik (wiki)**](https://github.com/Torgh/cerber/wiki)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
   <img src="docs/screenshot.png" alt="Sprawa 26 dni po terminie: oś terminu, oś czasu i następny krok, wysłanie gotowego ponaglenia">
 </picture>
 
-Darmowy, z otwartym kodem, działa na Twoim komputerze. Bez konta i bez kluczy API.
-
-[Szybki start](#szybki-start) · [Praca z Claude'em](#praca-z-claudeem) · [Prywatność](#twoje-dane-zostają-u-ciebie) · [**Podręcznik (wiki)**](https://github.com/Torgh/cerber/wiki)
+Darmowy i otwarty, działa na Twoim komputerze, bez konta i bez klucza API. Interfejs jest po polsku. Zrzuty pokazują dane demo z fikcyjną spółdzielnią.
 
 *Cerber keeps track of the issues a tenant raises with their Polish housing cooperative: reply deadlines from the cooperative's own rules, ready-made letters, and analysis of scanned replies by Claude over MCP. The app and its manual are in Polish.*
 
@@ -35,7 +35,7 @@ Darmowy, z otwartym kodem, działa na Twoim komputerze. Bez konta i bez kluczy A
 
 ## Szybki start
 
-Potrzebujesz [Bun](https://bun.sh).
+Potrzebujesz [Bun](https://bun.sh) i Node.js 20.9 lub nowszego.
 
 ```bash
 git clone https://github.com/Torgh/cerber.git
@@ -63,17 +63,28 @@ Potem pytasz zwykłym językiem, a zmiany widać w aplikacji po kilku sekundach:
 
 Claude Desktop i lista narzędzi: [Claude i MCP](https://github.com/Torgh/cerber/wiki/Claude-i-MCP).
 
-## Twoje dane zostają u Ciebie
-
-Sprawy i skany to zwykłe pliki w folderze `~/.cerber`. Serwer działa tylko na Twoim komputerze, a Claude widzi sprawy dopiero wtedy, gdy poprosisz go o pracę z Cerberem. Usunięte rzeczy przez 30 dni czekają w koszu, a pełną kopię pobierzesz jednym kliknięciem. Nie wystawiaj aplikacji do internetu: nie ma logowania. Szczegóły: [Dane i kopia zapasowa](https://github.com/Torgh/cerber/wiki/Dane-i-kopia-zapasowa).
-
 ## Podręcznik
 
 | | |
 |---|---|
 | **Na co dzień** | [Pierwsze kroki](https://github.com/Torgh/cerber/wiki/Pierwsze-kroki) · [Sprawy i terminy](https://github.com/Torgh/cerber/wiki/Sprawy-i-terminy) · [Odpowiedzi i ocena](https://github.com/Torgh/cerber/wiki/Odpowiedzi-i-ocena) · [Pisma](https://github.com/Torgh/cerber/wiki/Pisma) · [Skrzynka](https://github.com/Torgh/cerber/wiki/Skrzynka) · [Regulaminy i ustawy](https://github.com/Torgh/cerber/wiki/Regulaminy-i-ustawy) · [Statystyki i wydruki](https://github.com/Torgh/cerber/wiki/Statystyki-i-wydruki) |
 | **Ustawienia** | [Claude i MCP](https://github.com/Torgh/cerber/wiki/Claude-i-MCP) · [Przypomnienia](https://github.com/Torgh/cerber/wiki/Przypomnienia) · [Dane i kopia zapasowa](https://github.com/Torgh/cerber/wiki/Dane-i-kopia-zapasowa) · [Konfiguracja](https://github.com/Torgh/cerber/wiki/Konfiguracja) |
-| **Praca nad kodem** | [Kod i testy](https://github.com/Torgh/cerber/wiki/Kod-i-testy): mapa kodu, skrypty i CI. `bun run check` uruchamia wszystko, co musi przejść pull request. |
+| **Praca nad kodem** | [Kod i testy](https://github.com/Torgh/cerber/wiki/Kod-i-testy): mapa kodu, skrypty i CI. `bun run check` uruchamia te same kroki, które musi przejść każdy pull request. Jak zgłosić błąd albo wysłać zmianę: [Współpraca](CONTRIBUTING.md). |
+
+## Bezpieczeństwo
+
+Cerber to **osobista aplikacja lokalna**:
+
+- Serwer nasłuchuje tylko na `127.0.0.1`.
+- Sprawy i skany to zwykłe pliki w folderze `~/.cerber` na Twoim dysku, poza repozytorium.
+- Claude widzi sprawy dopiero wtedy, gdy poprosisz go o pracę z Cerberem.
+- Cerber odpowiada tylko na żądania skierowane do `localhost`, co chroni przed DNS rebinding.
+- Zmiany przyjmuje wyłącznie z własnej strony, więc inna strona otwarta w przeglądarce niczego nie zapisze, nie usunie ani nie wyśle.
+- Pismo wychodzi e-mailem tylko z Twojej skrzynki i po Twoim potwierdzeniu. Claude nie ma narzędzia do wysyłania.
+
+Usunięte rzeczy przez 30 dni czekają w koszu, a pełną kopię pobierzesz jednym kliknięciem: [Dane i kopia zapasowa](https://github.com/Torgh/cerber/wiki/Dane-i-kopia-zapasowa).
+
+Nie wystawiaj tej aplikacji do internetu: nie ma logowania. Znalazłeś(-aś) lukę? [Zgłoś ją prywatnie](SECURITY.md).
 
 ## Zastrzeżenie
 
@@ -83,13 +94,4 @@ Cerber pomaga pilnować terminów i porządkować korespondencję, ale **nie jes
 
 Copyright © 2026 Krzysztof Liszankowski
 
-Cerber jest wolnym oprogramowaniem: możesz go rozpowszechniać i modyfikować na warunkach
-[GNU Affero General Public License](LICENSE) opublikowanej przez Free Software Foundation, w wersji 3
-albo (według Twojego wyboru) dowolnej późniejszej.
-
-Program jest rozpowszechniany w nadziei, że będzie przydatny, ale BEZ JAKIEJKOLWIEK GWARANCJI, nawet
-domyślnej gwarancji PRZYDATNOŚCI HANDLOWEJ albo PRZYDATNOŚCI DO OKREŚLONYCH ZASTOSOWAŃ. Szczegóły
-w GNU Affero General Public License.
-
-Jeśli udostępniasz zmodyfikowaną wersję Cerbera jako usługę sieciową, AGPL wymaga, żebyś udostępnił
-jej użytkownikom odpowiadający jej kod źródłowy.
+[AGPL-3.0-or-later](LICENSE): możesz używać, zmieniać i rozpowszechniać kod. Zmienione wersje, także udostępniane innym przez sieć, publikujesz z kodem źródłowym na tej samej licencji. Program jest udostępniany bez żadnej gwarancji.

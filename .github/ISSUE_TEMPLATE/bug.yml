@@ -1,0 +1,53 @@
+name: Błąd
+description: Coś nie działa tak, jak powinno
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Zgłoszenia są publiczne. Usuń z tekstów, plików i zrzutów ekranu nazwiska, adresy, numery lokali, treść pism, sygnatury i klucze.
+  - type: textarea
+    id: what
+    attributes:
+      label: Co się stało, a czego się spodziewasz?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Jak to powtórzyć
+      description: Jeśli się da, zacznij od danych demo.
+      placeholder: |
+        1. Wczytaj dane demo
+        2. …
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Gdzie
+      multiple: true
+      options:
+        - Aplikacja w przeglądarce
+        - Claude (MCP)
+        - Przypomnienia
+        - Wysyłanie e-maili
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Wersja
+      description: Wynik polecenia `git rev-parse --short HEAD`
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Windows 11, Chrome 145
+  - type: textarea
+    id: logs
+    attributes:
+      label: Komunikaty błędów
+      description: Z terminala albo konsoli przeglądarki, bez danych osobowych i kluczy.
+      render: text

@@ -1,3 +1,4 @@
+# Looks for security problems in the code and in the workflows. Results: Security → Code scanning.
 name: CodeQL
 
 on:
@@ -28,10 +29,21 @@ jobs:
         language: [actions, javascript-typescript]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          fetch-depth: 0
+      # Only documents changed: nothing to scan. The steps are skipped, not the job: a skipped matrix job
+      # has no language in its name, so the required checks would wait for it forever.
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: echo "docs_only=$(sh .github/scripts/docs-only.sh "$BASE" "$HEAD")" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.changes.outputs.docs_only != 'true'
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+      - if: steps.changes.outputs.docs_only != 'true'
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
