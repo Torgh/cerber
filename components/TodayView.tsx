@@ -103,7 +103,7 @@ export default function TodayView({
               <CaseLink app={app} id={c.id} className="today-case">
                 #{c.id} {c.title}
               </CaseLink>
-              <StepCard step={step} copied={copied} onRun={(a) => (a.type === "ask" ? void copy(a.command) : app.openCase(c.id, a.type === "open-case" ? undefined : a))} />
+              <StepCard of={`#${c.id} ${c.title}`} step={step} copied={copied} onRun={(a) => (a.type === "ask" ? void copy(a.command) : app.openCase(c.id, a.type === "open-case" ? undefined : a))} />
             </article>
           ))}
         </div>

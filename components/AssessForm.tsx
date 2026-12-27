@@ -179,7 +179,7 @@ export function AssessForm({ c, e, onClose, onSaved }: { c: Case; e: CaseEvent; 
           <span>Notatka dla siebie (nie trafia do pism)</span>
           <textarea rows={3} value={summary} onChange={(x) => setSummary(x.target.value)} />
         </label>
-        {error && <div className="error">{error}</div>}
+        {error && <div className="error" role="alert">{error}</div>}
         <div className="actions">
           <CancelButton />
           <button className="btn primary" disabled={busy || halfPromise} onClick={save}>

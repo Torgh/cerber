@@ -83,7 +83,7 @@ export function CompleteForm({ c, onClose, onSaved }: { c: Case; onClose: () => 
           ))}
         </fieldset>
       )}
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
       <div className="actions">
         <CancelButton />
         <button className="btn primary" disabled={busy} onClick={save}>

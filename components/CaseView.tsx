@@ -142,9 +142,9 @@ function AnalysisBox({ e }: { e: CaseEvent }) {
   const a = e.analysis!;
   return (
     <div className="analysis">
-      <h4>
+      <h3>
         {a.by ? <I.Note size={14} /> : <I.Spark size={14} />} {a.by ? "Moja ocena" : "Analiza Claude"} · {formatDate(a.at.slice(0, 10))}
-      </h4>
+      </h3>
       <div style={{ whiteSpace: "pre-wrap" }}>{a.summary || (a.points?.length || a.decision || a.formal ? "" : "Przeczytane.")}</div>
       {(!!a.points?.length || !!a.issues?.length) && (
         <ul>
@@ -396,9 +396,9 @@ export default function CaseView({ app, c, start, onStarted, draftId, onDraft: s
               e.kind === "response" &&
               e.files.length > 0 && (
                 <div className="analysis">
-                  <h4>
+                  <h3>
                     <I.Spark size={14} /> Czeka na ocenę
-                  </h4>
+                  </h3>
                   <button className="btn link" onClick={() => setDialog({ kind: "assess", event: e })}>
                     Oceń odpowiedź
                   </button>{" "}
@@ -550,7 +550,7 @@ export default function CaseView({ app, c, start, onStarted, draftId, onDraft: s
         </button>
       </div>
 
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
 
       <header className="case-head">
         <div className="info">
@@ -615,7 +615,7 @@ export default function CaseView({ app, c, start, onStarted, draftId, onDraft: s
           )}
         </section>
 
-        <aside className="side">
+        <aside className="side" aria-label="Terminy i pisma">
           {step && <StepCard step={step} copied={copied} onRun={runStep} className="step-side" />}
 
           {hint && (

@@ -28,7 +28,7 @@
   --info-text: light-dark(#1d4fa3, #8cc2ff);
   --info-soft: light-dark(#e6eefb, #1c2a40);
 
-  --ok: light-dark(#1e8e57, #4fd18b);
+  --ok: light-dark(#17734a, #4fd18b);
   --ok-soft: light-dark(#e3f5ec, #11291d);
 
   --ai: light-dark(#6d4bd8, #c4b5fd);
@@ -387,6 +387,16 @@ label.field :is(input, select, textarea) {
 
 .muted {
   color: var(--muted);
+}
+
+/* Read out, not shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .error {
@@ -1124,7 +1134,7 @@ label.field :is(input, select, textarea) {
   padding: 10px 12px;
 }
 
-.analysis h4 {
+.analysis h3 {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1622,7 +1632,7 @@ legend {
   padding: 14px 16px;
 }
 
-.card h3 {
+.card :is(h2, h3) {
   margin: 0;
   font-size: 15px;
 }

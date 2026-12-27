@@ -77,7 +77,7 @@ export function SetupCard({ app, open: opened, onStart }: { app: AppState; open:
           ))}
         </ul>
       )}
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
     </section>
   );
 }
