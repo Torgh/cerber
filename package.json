@@ -23,7 +23,7 @@
   "dependencies": {
     "@modelcontextprotocol/server": "^2.6.0",
     "@napi-rs/canvas": "^1.2.1",
-    "docx": "^9.15.3",
+    "docx": "^9.21.0",
     "fflate": "^0.8.4",
     "nanoid": "^6.0.2",
     "next": "^16.5.3",
